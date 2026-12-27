@@ -1,0 +1,440 @@
+{#
+  Shared Physical Description Sections A-H Partial
+  Reused across Complaint Registration Wizard (Step 3 / Step 1 Physical Profile)
+  and Stage 3 Appearance Variations Studio so both share identical controls,
+  dropdowns, validation, and Light/Dark glass styling.
+
+  Expected context variables:
+    - physical_profile: dict of Section A-H attributes (pre-populated from saved case)
+    - profile_mode: 'wizard' or 'variation'
+#}
+{% set p = physical_profile or {} %}
+{% set is_var = (profile_mode == 'variation') %}
+{% set opt_default = 'Keep Original' if is_var else '' %}
+{% set opt_default_label = '-- Keep Original --' if is_var else '-- Unknown / Unreported --' %}
+
+{% macro render_select(name, id_attr, cur_val, options, badge_type='visual') %}
+<select class="form-select glass-input phys-control" id="{{ id_attr }}" name="{{ name }}" data-orig-val="{{ cur_val or '' }}" {% if badge_type == 'visual' %}data-synth="1"{% endif %}>
+    <option value="{{ opt_default }}" {% if not cur_val or cur_val == 'Keep Original' %}selected{% endif %}>{{ opt_default_label }}</option>
+    {% for opt in options %}
+        {% set val = opt[0] if opt is iterable and opt is not string else opt %}
+        {% set lbl = opt[1] if opt is iterable and opt is not string else opt %}
+        <option value="{{ val }}" {% if cur_val and cur_val|lower == val|lower %}selected{% endif %}>{{ lbl }}</option>
+    {% endfor %}
+</select>
+{% endmacro %}
+
+<div class="physical-sections-wrapper" id="physicalSectionsWrapper" data-profile-mode="{{ profile_mode or 'wizard' }}">
+
+    <!-- SECTION A: BASIC PHYSICAL INFORMATION -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="A" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">A</span>
+                <h6 class="mb-0 fw-bold text-bright">Basic Physical Information</h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_A" name="mod_section_A" value="1" data-section="A">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_A">Modify Section A</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_gender" class="field-label">Gender <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" style="font-size:0.65rem;">Dossier &amp; Face</span></label>
+                {{ render_select('phys_gender', 'phys_gender', p.get('gender') or (complaint.suspect_gender if complaint else ''), ['Male', 'Female', 'Non-binary / Other']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_approx_age" class="field-label">Approximate Age <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Visual Synthesis</span></label>
+                <input type="text" class="form-control glass-input phys-control" id="phys_approx_age" name="phys_approx_age"
+                       value="{{ p.get('approx_age') or (complaint.suspect_approx_age if complaint else '') or '' }}"
+                       data-orig-val="{{ p.get('approx_age') or (complaint.suspect_approx_age if complaint else '') or '' }}"
+                       placeholder="e.g. 28-32 or 30">
+            </div>
+            {% if is_var %}
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_age_adjustment" class="field-label">Age Transformation <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">FRAN Neural</span></label>
+                <select class="form-select glass-input phys-control" id="phys_age_adjustment" name="age_delta" data-orig-val="0">
+                    <option value="0" selected>0 yrs (Keep Original Age)</option>
+                    <option value="-20">-20 yrs (Much Younger)</option>
+                    <option value="-10">-10 yrs (Younger)</option>
+                    <option value="-5">-5 yrs (Slightly Younger)</option>
+                    <option value="5">+5 yrs (Slightly Older)</option>
+                    <option value="10">+10 yrs (Older)</option>
+                    <option value="15">+15 yrs (Long-Term Aging)</option>
+                    <option value="20">+20 yrs (Aged Appearance)</option>
+                </select>
+            </div>
+            {% endif %}
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_skin_tone" class="field-label">Skin Tone <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Visual Synthesis</span></label>
+                {{ render_select('phys_skin_tone', 'phys_skin_tone', p.get('skin_tone'), [
+                    ('Fair', 'Fair / Porcelain'),
+                    ('Light', 'Light / Peach'),
+                    ('Medium', 'Medium / Warm Beige'),
+                    ('Olive', 'Wheatish / Olive'),
+                    ('Brown', 'Brown / Bronze'),
+                    ('Dark', 'Dark / Espresso')
+                ]) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_complexion" class="field-label">Complexion Texture <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Visual Synthesis</span></label>
+                {{ render_select('phys_complexion', 'phys_complexion', p.get('complexion') or (complaint.suspect_complexion if complaint else ''), [
+                    'Clear / Smooth', 'Fair', 'Wheatish', 'Warm Tan', 'Weathered / Textured', 'Pale', 'Dark'
+                ]) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_height" class="field-label">Height <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" style="font-size:0.65rem;">Dossier Metadata</span></label>
+                <input type="text" class="form-control glass-input phys-control" id="phys_height" name="phys_height"
+                       value="{{ p.get('height') or (complaint.suspect_height if complaint else '') or '' }}"
+                       data-orig-val="{{ p.get('height') or (complaint.suspect_height if complaint else '') or '' }}"
+                       placeholder="e.g. 5 ft 10 in">
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_weight" class="field-label">Weight <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" style="font-size:0.65rem;">Dossier Metadata</span></label>
+                <input type="text" class="form-control glass-input phys-control" id="phys_weight" name="phys_weight"
+                       value="{{ p.get('weight') or '' }}"
+                       data-orig-val="{{ p.get('weight') or '' }}"
+                       placeholder="e.g. 72 kg or Medium">
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_body_build" class="field-label">Body Build <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" style="font-size:0.65rem;">Dossier Metadata</span></label>
+                {{ render_select('phys_body_build', 'phys_body_build', p.get('body_build') or (complaint.suspect_build if complaint else ''), [
+                    'Slim', 'Lean', 'Medium Athletic', 'Muscular', 'Stocky / Broad', 'Heavy'
+                ], badge_type='meta') }}
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION B: FACE STRUCTURE -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="B" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">B</span>
+                <h6 class="mb-0 fw-bold text-bright">Face Structure &amp; Cranial Contour <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Landmark Morph</span></h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_B" name="mod_section_B" value="1" data-section="B">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_B">Modify Section B</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_face_shape" class="field-label">Face Shape</label>
+                {{ render_select('phys_face_shape', 'phys_face_shape', p.get('face_shape'), [
+                    'Round face', 'Oval face', 'Square face', 'Diamond face', 'Heart-shaped face', 'Rectangular face', 'Long face'
+                ]) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_forehead_shape" class="field-label">Forehead Shape</label>
+                {{ render_select('phys_forehead_shape', 'phys_forehead_shape', p.get('forehead_shape'), [
+                    'Broad', 'Narrow', 'High', 'Low', 'Balanced'
+                ]) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_jawline" class="field-label">Jawline</label>
+                {{ render_select('phys_jawline', 'phys_jawline', p.get('jawline'), [
+                    'Soft / Rounded', 'Defined / Angular', 'Wide / Strong', 'Narrow / Tapered'
+                ]) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_chin_shape" class="field-label">Chin Shape</label>
+                {{ render_select('phys_chin_shape', 'phys_chin_shape', p.get('chin_shape'), [
+                    'Rounded', 'Pointed / V-Shaped', 'Square / Broad'
+                ]) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_cheek_structure" class="field-label">Cheek Structure</label>
+                {{ render_select('phys_cheek_structure', 'phys_cheek_structure', p.get('cheek_structure'), [
+                    'Full / Rounded', 'Medium / Smooth', 'Slim / Hollow'
+                ]) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_cheekbones" class="field-label">Cheekbones</label>
+                {{ render_select('phys_cheekbones', 'phys_cheekbones', p.get('cheekbones'), [
+                    'Prominent / High', 'Soft / Balanced', 'Low / Flat'
+                ]) }}
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION C: EYES AND EYEBROWS -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="C" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">C</span>
+                <h6 class="mb-0 fw-bold text-bright">Eyes &amp; Eyebrows <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Iris &amp; Brow Synthesis</span></h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_C" name="mod_section_C" value="1" data-section="C">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_C">Modify Section C</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eye_shape" class="field-label">Eye Shape</label>
+                {{ render_select('phys_eye_shape', 'phys_eye_shape', p.get('eye_shape'), ['Almond', 'Round', 'Hooded', 'Deep-set']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eye_color" class="field-label">Eye Colour</label>
+                {{ render_select('phys_eye_color', 'phys_eye_color', p.get('eye_color'), ['Dark Brown', 'Light Brown / Hazel', 'Black', 'Blue', 'Green', 'Grey']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eye_size" class="field-label">Eye Size</label>
+                {{ render_select('phys_eye_size', 'phys_eye_size', p.get('eye_size'), ['Small', 'Medium', 'Large']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eye_spacing" class="field-label">Eye Spacing</label>
+                {{ render_select('phys_eye_spacing', 'phys_eye_spacing', p.get('eye_spacing'), ['Close-set', 'Average', 'Wide-set']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eyebrow_shape" class="field-label">Eyebrow Shape</label>
+                {{ render_select('phys_eyebrow_shape', 'phys_eyebrow_shape', p.get('eyebrow_shape'), ['Straight', 'Arched', 'Rounded']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eyebrow_thickness" class="field-label">Eyebrow Thickness</label>
+                {{ render_select('phys_eyebrow_thickness', 'phys_eyebrow_thickness', p.get('eyebrow_thickness'), ['Thin', 'Medium', 'Thick / Bushy']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eyebrow_color" class="field-label">Eyebrow Colour</label>
+                {{ render_select('phys_eyebrow_color', 'phys_eyebrow_color', p.get('eyebrow_color'), ['Black', 'Dark Brown', 'Light Brown', 'Grey / Salt & Pepper', 'Blonde']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_eyelashes" class="field-label">Eyelashes</label>
+                {{ render_select('phys_eyelashes', 'phys_eyelashes', p.get('eyelashes'), ['Natural / Normal', 'Thick', 'Prominent / Dense']) }}
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION D: NOSE -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="D" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">D</span>
+                <h6 class="mb-0 fw-bold text-bright">Nose Structure <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Landmark Morph</span></h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_D" name="mod_section_D" value="1" data-section="D">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_D">Modify Section D</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_nose_shape" class="field-label">Nose Shape</label>
+                {{ render_select('phys_nose_shape', 'phys_nose_shape', p.get('nose_shape'), ['Straight', 'Aquiline / Hooked', 'Button / Upturned', 'Bulbous']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_nose_length" class="field-label">Nose Length</label>
+                {{ render_select('phys_nose_length', 'phys_nose_length', p.get('nose_length'), ['Short', 'Medium', 'Long']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_nose_width" class="field-label">Nose Width</label>
+                {{ render_select('phys_nose_width', 'phys_nose_width', p.get('nose_width'), ['Narrow', 'Medium', 'Wide']) }}
+            </div>
+            <div class="col-md-6 col-sm-6">
+                <label for="phys_nose_bridge" class="field-label">Nose Bridge</label>
+                {{ render_select('phys_nose_bridge', 'phys_nose_bridge', p.get('nose_bridge'), ['Narrow', 'Medium', 'Broad', 'High']) }}
+            </div>
+            <div class="col-md-6 col-sm-6">
+                <label for="phys_nostril_shape" class="field-label">Nostril Shape</label>
+                {{ render_select('phys_nostril_shape', 'phys_nostril_shape', p.get('nostril_shape'), ['Narrow', 'Rounded', 'Flared']) }}
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION E: MOUTH AND LIPS -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="E" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">E</span>
+                <h6 class="mb-0 fw-bold text-bright">Mouth &amp; Lips <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Landmark Morph</span></h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_E" name="mod_section_E" value="1" data-section="E">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_E">Modify Section E</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_lip_shape" class="field-label">Lip Shape</label>
+                {{ render_select('phys_lip_shape', 'phys_lip_shape', p.get('lip_shape'), ['Natural', 'Bow-shaped', 'Flat / Straight', 'Wide']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_lip_thickness" class="field-label">Lip Thickness</label>
+                {{ render_select('phys_lip_thickness', 'phys_lip_thickness', p.get('lip_thickness'), ['Thin', 'Medium', 'Full / Thick']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_mouth_width" class="field-label">Mouth Width</label>
+                {{ render_select('phys_mouth_width', 'phys_mouth_width', p.get('mouth_width'), ['Narrow', 'Medium', 'Wide']) }}
+            </div>
+            <div class="col-md-6 col-sm-6">
+                <label for="phys_upper_lip" class="field-label">Upper Lip</label>
+                {{ render_select('phys_upper_lip', 'phys_upper_lip', p.get('upper_lip'), ['Thin', 'Medium', 'Full']) }}
+            </div>
+            <div class="col-md-6 col-sm-6">
+                <label for="phys_lower_lip" class="field-label">Lower Lip</label>
+                {{ render_select('phys_lower_lip', 'phys_lower_lip', p.get('lower_lip'), ['Thin', 'Medium', 'Full']) }}
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION F: HAIR -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="F" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">F</span>
+                <h6 class="mb-0 fw-bold text-bright">Hair Attributes <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">BiSeNet + Hair Warping</span></h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_F" name="mod_section_F" value="1" data-section="F">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_F">Modify Section F</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_hair_style" class="field-label">Hairstyle</label>
+                {{ render_select('phys_hair_style', 'phys_hair_style', p.get('hair_style'), ['Short', 'Long', 'Straight', 'Wavy', 'Curly', 'Bald']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_hair_color" class="field-label">Hair Colour</label>
+                {{ render_select('phys_hair_color', 'phys_hair_color', p.get('hair_color'), ['Jet Black', 'Dark Brown', 'Light Brown', 'Grey / White', 'Salt & Pepper', 'Blonde', 'Auburn / Red']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_hair_length" class="field-label">Hair Length</label>
+                {{ render_select('phys_hair_length', 'phys_hair_length', p.get('hair_length'), ['Very Short / Buzz', 'Short', 'Medium / Shoulder', 'Long']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_hair_texture" class="field-label">Hair Texture</label>
+                {{ render_select('phys_hair_texture', 'phys_hair_texture', p.get('hair_texture'), ['Smooth / Straight', 'Wavy', 'Coarse / Curly']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_hairline" class="field-label">Hairline</label>
+                {{ render_select('phys_hairline', 'phys_hairline', p.get('hairline'), ['Straight', 'Receding (M-Shaped)', "Widow's Peak", 'High Forehead']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_baldness" class="field-label">Baldness</label>
+                {{ render_select('phys_baldness', 'phys_baldness', p.get('baldness'), ['None / Full Hair', 'Receding Temples', 'Thinning Crown', 'Partially Bald', 'Completely Bald']) }}
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION G: FACIAL HAIR -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="G" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">G</span>
+                <h6 class="mb-0 fw-bold text-bright">Facial Hair <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Grooming &amp; Clean-Shave</span></h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_G" name="mod_section_G" value="1" data-section="G">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_G">Modify Section G</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_beard" class="field-label">Beard</label>
+                {{ render_select('phys_beard', 'phys_beard', p.get('beard'), ['No', 'Yes']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_beard_style" class="field-label">Beard Style</label>
+                {{ render_select('phys_beard_style', 'phys_beard_style', p.get('beard_style'), ['Clean Shaven', 'Light Stubble', 'Heavy Stubble', 'Goatee', 'Full Beard', 'Beard + Moustache']) }}
+            </div>
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_moustache" class="field-label">Moustache</label>
+                {{ render_select('phys_moustache', 'phys_moustache', p.get('moustache'), ['No', 'Yes']) }}
+            </div>
+            <div class="col-md-6 col-sm-6">
+                <label for="phys_moustache_style" class="field-label">Moustache Style</label>
+                {{ render_select('phys_moustache_style', 'phys_moustache_style', p.get('moustache_style'), ['None', 'Thin / Pencil', 'Classic Natural', 'Thick / Handlebar']) }}
+            </div>
+            <div class="col-md-6 col-sm-6">
+                <label for="phys_sideburns" class="field-label">Sideburns</label>
+                {{ render_select('phys_sideburns', 'phys_sideburns', p.get('sideburns'), ['None / Short', 'Medium', 'Long / Thick']) }}
+            </div>
+        </div>
+    </div>
+
+    <!-- SECTION H: ADDITIONAL FEATURES -->
+    <div class="phys-section-card mb-3 p-3 rounded-3" data-section="H" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
+        <div class="d-flex flex-wrap justify-content-between align-items-center gap-2 mb-3 pb-2 border-bottom border-secondary border-opacity-25">
+            <div class="d-flex align-items-center gap-2">
+                <span class="badge bg-info text-dark">H</span>
+                <h6 class="mb-0 fw-bold text-bright">Additional Facial Features &amp; Markings <span class="badge bg-info-subtle text-info-emphasis ms-1" style="font-size:0.65rem;">Dermal &amp; Eyewear Synthesis</span></h6>
+            </div>
+            {% if is_var %}
+            <div class="form-check form-switch m-0">
+                <input class="form-check-input mod-section-toggle" type="checkbox" role="switch" id="mod_section_H" name="mod_section_H" value="1" data-section="H">
+                <label class="form-check-label small fw-semibold text-info" for="mod_section_H">Modify Section H</label>
+            </div>
+            {% endif %}
+        </div>
+        <div class="row g-3">
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_ear_shape" class="field-label">Ear Shape</label>
+                {{ render_select('phys_ear_shape', 'phys_ear_shape', p.get('ear_shape'), ['Attached / Round', 'Detached / Prominent', 'Narrow']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_ear_size" class="field-label">Ear Size</label>
+                {{ render_select('phys_ear_size', 'phys_ear_size', p.get('ear_size'), ['Small', 'Medium', 'Large']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_spectacles" class="field-label">Spectacles</label>
+                {{ render_select('phys_spectacles', 'phys_spectacles', p.get('spectacles'), ['Without glasses', 'Thin Wireframe Glasses', 'Dark Acetate Glasses', 'Sunglasses / Tinted']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_wrinkles" class="field-label">Wrinkles</label>
+                {{ render_select('phys_wrinkles', 'phys_wrinkles', p.get('wrinkles'), ['Minimal / Smooth', 'Light', 'Moderate', 'Pronounced']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_scars" class="field-label">Scars</label>
+                {{ render_select('phys_scars', 'phys_scars', p.get('scars'), ['None', 'Left Cheek Scar', 'Right Cheek Scar', 'Forehead Scar', 'Eyebrow Scar', 'Chin Scar']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_moles" class="field-label">Moles</label>
+                {{ render_select('phys_moles', 'phys_moles', p.get('moles'), ['None', 'Left Cheek Mole', 'Right Cheek Mole', 'Above Lip Mole', 'Forehead Mole', 'Chin Mole']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_birthmarks" class="field-label">Birthmarks</label>
+                {{ render_select('phys_birthmarks', 'phys_birthmarks', p.get('birthmarks'), ['None', 'Left Cheek Birthmark', 'Right Cheek Birthmark', 'Forehead Birthmark']) }}
+            </div>
+            <div class="col-md-3 col-sm-6">
+                <label for="phys_tattoos" class="field-label">Tattoos (Facial/Neck)</label>
+                {{ render_select('phys_tattoos', 'phys_tattoos', p.get('tattoos'), ['None', 'Neck Tattoo Mark', 'Left Temple Tattoo', 'Right Cheek Tattoo']) }}
+            </div>
+            {% if is_var %}
+            <div class="col-md-4 col-sm-6">
+                <label for="phys_headwear" class="field-label">Headwear Overlay</label>
+                {{ render_select('headwear', 'phys_headwear', p.get('headwear'), ['None', 'Cap', 'Turban']) }}
+            </div>
+            {% endif %}
+            <div class="col-md-{% if is_var %}4{% else %}6{% endif %} col-sm-6">
+                <label for="phys_identifying_marks" class="field-label">Identification Marks <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" style="font-size:0.65rem;">Dossier Text</span></label>
+                <input type="text" class="form-control glass-input phys-control" id="phys_identifying_marks" name="phys_identifying_marks"
+                       value="{{ p.get('identifying_marks') or (complaint.suspect_identifying_marks if complaint else '') or '' }}"
+                       data-orig-val="{{ p.get('identifying_marks') or (complaint.suspect_identifying_marks if complaint else '') or '' }}"
+                       placeholder="e.g. Scar above eyebrow, forearm tattoo">
+            </div>
+            <div class="col-md-{% if is_var %}4{% else %}6{% endif %} col-sm-12">
+                <label for="phys_additional_description" class="field-label">Additional Physical Description <span class="badge bg-secondary-subtle text-secondary-emphasis ms-1" style="font-size:0.65rem;">Dossier Text</span></label>
+                <input type="text" class="form-control glass-input phys-control" id="phys_additional_description" name="phys_additional_description"
+                       value="{{ p.get('additional_physical_description') or (complaint.suspect_additional_details if complaint else '') or '' }}"
+                       data-orig-val="{{ p.get('additional_physical_description') or (complaint.suspect_additional_details if complaint else '') or '' }}"
+                       placeholder="Gait, posture, voice or other notes">
+            </div>
+        </div>
+    </div>
+
+</div>

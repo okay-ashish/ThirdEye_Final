@@ -13,6 +13,7 @@ Strictly preserves:
 """
 
 import os
+import json
 import secrets
 import hashlib
 from datetime import datetime
@@ -39,6 +40,118 @@ ALLOWED_EXTENSIONS = {
     'document': {'.pdf'},
     'audio': {'.webm', '.ogg', '.wav', '.mp3', '.m4a', '.mp4'},
 }
+
+PHYSICAL_PROFILE_KEYS = (
+    # Section A: Basic Physical Information
+    'gender', 'approx_age', 'height', 'weight', 'body_build', 'skin_tone', 'complexion',
+    # Section B: Face Structure
+    'face_shape', 'forehead_shape', 'jawline', 'chin_shape', 'cheek_structure', 'cheekbones',
+    # Section C: Eyes & Eyebrows
+    'eye_shape', 'eye_color', 'eye_size', 'eye_spacing', 'eyebrow_shape', 'eyebrow_thickness', 'eyebrow_color', 'eyelashes',
+    # Section D: Nose
+    'nose_shape', 'nose_length', 'nose_width', 'nose_bridge', 'nostril_shape',
+    # Section E: Mouth & Lips
+    'lip_shape', 'lip_thickness', 'mouth_width', 'upper_lip', 'lower_lip',
+    # Section F: Hair
+    'hair_color', 'hair_length', 'hair_style', 'hair_texture', 'hairline', 'baldness',
+    # Section G: Facial Hair
+    'beard', 'beard_style', 'moustache', 'moustache_style', 'sideburns',
+    # Section H: Additional Features
+    'ear_shape', 'ear_size', 'spectacles', 'scars', 'moles', 'birthmarks', 'tattoos', 'wrinkles',
+    'identifying_marks', 'additional_physical_description'
+)
+
+
+def extract_physical_profile(complaint):
+    """
+    Merges saved JSON physical profile (Sections A-H) with top-level Complaint columns
+    without mutating saved database records.
+    """
+    profile = {k: '' for k in PHYSICAL_PROFILE_KEYS}
+    if not complaint:
+        return profile
+
+    raw_json = getattr(complaint, 'suspect_physical_profile', None)
+    if raw_json:
+        try:
+            loaded = json.loads(raw_json)
+            if isinstance(loaded, dict):
+                for k, v in loaded.items():
+                    if k in profile and v is not None:
+                        profile[k] = str(v).strip()
+        except Exception:
+            pass
+
+    # Backfill from top-level Complaint columns when structured value empty
+    top_map = {
+        'gender': getattr(complaint, 'suspect_gender', None),
+        'approx_age': getattr(complaint, 'suspect_approx_age', None),
+        'height': getattr(complaint, 'suspect_height', None),
+        'body_build': getattr(complaint, 'suspect_build', None),
+        'complexion': getattr(complaint, 'suspect_complexion', None),
+        'identifying_marks': getattr(complaint, 'suspect_identifying_marks', None),
+        'additional_physical_description': getattr(complaint, 'suspect_additional_details', None),
+    }
+    for k, v in top_map.items():
+        if not profile.get(k) and v:
+            profile[k] = str(v).strip()
+
+    # Best-effort keyword extraction from legacy free-text suspect_hair / suspect_eyes / complexion
+    hair_txt = (getattr(complaint, 'suspect_hair', None) or '').lower()
+    if hair_txt:
+        if not profile['hair_style']:
+            for st in ('Short', 'Long', 'Straight', 'Wavy', 'Curly', 'Bald'):
+                if st.lower() in hair_txt:
+                    profile['hair_style'] = st
+                    break
+        if not profile['hair_color']:
+            for col in ('Jet Black', 'Black', 'Dark Brown', 'Light Brown', 'Brown', 'Grey', 'White', 'Blonde', 'Auburn'):
+                if col.lower() in hair_txt:
+                    profile['hair_color'] = 'Jet Black' if col == 'Black' else col
+                    break
+        if not profile['beard_style']:
+            if 'full beard' in hair_txt or 'beard' in hair_txt:
+                profile['beard'] = profile['beard'] or 'Yes'
+                profile['beard_style'] = 'Full Beard'
+            elif 'heavy stubble' in hair_txt:
+                profile['beard'] = profile['beard'] or 'Yes'
+                profile['beard_style'] = 'Heavy Stubble'
+            elif 'stubble' in hair_txt:
+                profile['beard'] = profile['beard'] or 'Yes'
+                profile['beard_style'] = 'Light Stubble'
+            elif 'goatee' in hair_txt:
+                profile['beard'] = profile['beard'] or 'Yes'
+                profile['beard_style'] = 'Goatee'
+            elif 'clean' in hair_txt:
+                profile['beard'] = profile['beard'] or 'No'
+                profile['beard_style'] = 'Clean Shaven'
+        if not profile['moustache_style'] and 'mustach' in hair_txt:
+            profile['moustache'] = profile['moustache'] or 'Yes'
+            profile['moustache_style'] = 'Classic Natural'
+
+    eyes_txt = (getattr(complaint, 'suspect_eyes', None) or '').lower()
+    if eyes_txt:
+        if not profile['eye_color']:
+            for ec in ('Dark Brown', 'Light Brown', 'Hazel', 'Black', 'Blue', 'Green', 'Grey'):
+                if ec.lower() in eyes_txt:
+                    profile['eye_color'] = 'Light Brown / Hazel' if ec in ('Hazel', 'Light Brown') else ec
+                    break
+        if not profile['spectacles']:
+            if 'sunglass' in eyes_txt or 'tinted' in eyes_txt:
+                profile['spectacles'] = 'Sunglasses / Tinted'
+            elif 'wireframe' in eyes_txt or 'thin' in eyes_txt:
+                profile['spectacles'] = 'Thin Wireframe Glasses'
+            elif 'glass' in eyes_txt or 'spectacle' in eyes_txt:
+                profile['spectacles'] = 'Dark Acetate Glasses'
+
+    comp_txt = (profile.get('complexion') or '').lower()
+    if not profile['skin_tone'] and comp_txt:
+        for st_key in ('fair', 'light', 'medium', 'olive', 'brown', 'dark'):
+            if st_key in comp_txt or ('wheatish' in comp_txt and st_key == 'olive'):
+                profile['skin_tone'] = st_key.capitalize()
+                break
+
+    return profile
 
 ALL_ALLOWED_EXTS = set().union(*ALLOWED_EXTENSIONS.values())
 
@@ -237,6 +350,63 @@ def apply_complaint_data(complaint, data):
         if field in data:
             val = data[field]
             setattr(complaint, field, val.strip() if val else None)
+
+    # Structured physical description profile (Sections A-H via phys_* fields or JSON)
+    existing_profile = {}
+    if getattr(complaint, 'suspect_physical_profile', None):
+        try:
+            existing_profile = json.loads(complaint.suspect_physical_profile) or {}
+        except Exception:
+            existing_profile = {}
+
+    raw_prof = data.get('suspect_physical_profile')
+    if isinstance(raw_prof, str) and raw_prof.strip():
+        try:
+            parsed_prof = json.loads(raw_prof)
+            if isinstance(parsed_prof, dict):
+                existing_profile.update({k: v for k, v in parsed_prof.items() if v is not None})
+        except Exception:
+            pass
+    elif isinstance(raw_prof, dict):
+        existing_profile.update({k: v for k, v in raw_prof.items() if v is not None})
+
+    has_phys_inputs = any(k.startswith('phys_') for k in data.keys())
+    if has_phys_inputs:
+        for k in PHYSICAL_PROFILE_KEYS:
+            form_key = f'phys_{k}'
+            if form_key in data:
+                v = str(data[form_key]).strip() if data[form_key] is not None else ''
+                if v and v.lower() not in ('', 'keep original'):
+                    existing_profile[k] = v
+                else:
+                    existing_profile.pop(k, None)
+
+        # Keep summary columns synchronized for legacy views/sidebars when top-level inputs blank
+        mapping_to_col = {
+            'gender': 'suspect_gender',
+            'approx_age': 'suspect_approx_age',
+            'height': 'suspect_height',
+            'body_build': 'suspect_build',
+            'complexion': 'suspect_complexion',
+            'identifying_marks': 'suspect_identifying_marks',
+            'additional_physical_description': 'suspect_additional_details',
+        }
+        for pk, col in mapping_to_col.items():
+            if not getattr(complaint, col, None) and existing_profile.get(pk):
+                setattr(complaint, col, existing_profile[pk])
+
+        # Derive readable hair/eyes summaries if top-level summary empty
+        if not complaint.suspect_hair:
+            hair_parts = [existing_profile.get(k) for k in ('hair_length', 'hair_color', 'hair_style', 'hair_texture', 'beard_style', 'moustache_style') if existing_profile.get(k)]
+            if hair_parts:
+                complaint.suspect_hair = ', '.join(hair_parts)[:100]
+        if not complaint.suspect_eyes:
+            eye_parts = [existing_profile.get(k) for k in ('eye_color', 'eye_shape', 'spectacles') if existing_profile.get(k)]
+            if eye_parts:
+                complaint.suspect_eyes = ', '.join(eye_parts)[:100]
+
+    if existing_profile or has_phys_inputs or ('suspect_physical_profile' in data):
+        complaint.suspect_physical_profile = json.dumps(existing_profile) if existing_profile else None
 
     # Step 4: Facial reference type
     if 'facial_reference_type' in data:

@@ -94,6 +94,11 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             sess['role'] = user.role
             sess['full_name'] = user.full_name
 
+    def _approve(self, complaint):
+        submit_complaint(complaint.id, self.user_a.id)
+        transition_case_status(complaint.id, self.admin_user.id, 'approved')
+        return complaint
+
     def test_01_correct_description_display(self):
         """Test 1 — Correct Description Display: Step 1 data is displayed in Step 2 side panel."""
         self._login(self.user_a)
@@ -118,6 +123,7 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             'suspect_additional_details': 'Spoke with hurried northern dialect, brisk athletic gait.'
         }
         update_draft_complaint(complaint.id, self.user_a.id, unique_desc)
+        self._approve(complaint)
 
         # Open Step 2 (Face Construction)
         resp = self.client.get(f'/cases/{complaint.id}/sketch')
@@ -185,6 +191,8 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             'suspect_build': 'Slim / Petite',
             'suspect_clothing': 'Red zip-up jacket'
         })
+        self._approve(case_1)
+        self._approve(case_2)
 
         # Check Case 1
         resp_1 = self.client.get(f'/cases/{case_1.id}/sketch')
@@ -226,6 +234,7 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             'facial_reference_type': 'none',
             'suspect_additional_details': 'CONFIDENTIAL_SECRET_MARKER_9988'
         })
+        self._approve(case_a)
 
         # 1. Unauthenticated attempt -> redirect to login (302)
         with self.client.session_transaction() as sess:
@@ -256,6 +265,7 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             'facial_reference_type': 'none'
             # All suspect fields left blank / null
         })
+        self._approve(complaint)
 
         resp = self.client.get(f'/cases/{complaint.id}/sketch')
         self.assertEqual(resp.status_code, 200)
@@ -283,6 +293,7 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             'suspect_identifying_marks': long_marks,
             'suspect_additional_details': long_additional
         })
+        self._approve(complaint)
 
         resp = self.client.get(f'/cases/{complaint.id}/sketch')
         self.assertEqual(resp.status_code, 200)
@@ -306,6 +317,7 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             'suspect_gender': 'Female',
             'suspect_approx_age': '24'
         })
+        self._approve(complaint)
 
         # 1. GET verifies canvas and category tabs exist
         resp_get = self.client.get(f'/cases/{complaint.id}/sketch')
@@ -324,9 +336,9 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             data={'sketch_data': data_url, 'skin_tone': 'medium'},
             follow_redirects=False
         )
-        # Should redirect back to draft wizard step 4
+        # Should redirect back to case workspace on approved case
         self.assertEqual(resp_post.status_code, 302)
-        self.assertIn(f'/complaints/{complaint.id}/edit', resp_post.headers['Location'])
+        self.assertIn(f'/cases/{complaint.id}/workspace', resp_post.headers['Location'])
 
         # 3. Verify ComplaintEvidence registered
         ev = ComplaintEvidence.query.filter_by(complaint_id=complaint.id, evidence_type='sketch').first()
@@ -358,6 +370,7 @@ class SuspectDescriptionPanelTestCase(unittest.TestCase):
             'suspect_additional_details': 'Deep bass voice'
         }
         update_draft_complaint(complaint.id, self.user_a.id, initial_data)
+        self._approve(complaint)
 
         # Snapshot before GET
         db.session.refresh(complaint)

@@ -44,7 +44,16 @@
     {% block extra_head %}{% endblock %}
 </head>
 <body>
-    <div class="app-wrapper">
+    <div class="app-wrapper" id="appWrapper">
+        <script>
+            (function() {
+                try {
+                    if (window.innerWidth >= 992 && localStorage.getItem('thirdeye_sidebar_collapsed') === '1') {
+                        document.getElementById('appWrapper').classList.add('sidebar-collapsed');
+                    }
+                } catch (e) {}
+            })();
+        </script>
         <!-- Mobile Sidebar Backdrop -->
         <div class="sidebar-backdrop" id="sidebarBackdrop"></div>
 
@@ -66,43 +75,43 @@
             <nav class="sidebar-nav">
                 <span class="nav-section-label">Main Navigation</span>
 
-                <a class="sidebar-link {% if request.endpoint == 'home' %}active{% endif %}" href="{{ url_for('home') }}">
+                <a class="sidebar-link {% if request.endpoint == 'home' %}active{% endif %}" href="{{ url_for('home') }}" title="Home">
                     <span class="link-icon"><i class="fa-solid fa-house"></i></span>
-                    <span>Home</span>
+                    <span class="nav-text">Home</span>
                 </a>
 
                 {% if session.get('user_id') %}
                     {% if session.get('role') == 'user' %}
                         <span class="nav-section-label">Citizen Services</span>
-                        <form method="POST" action="{{ url_for('new_complaint') }}" class="m-0 p-0">
+                        <form method="POST" action="{{ url_for('new_complaint') }}" class="m-0 p-0 w-100">
                             <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                            <button type="submit" class="sidebar-link w-100 text-start {% if request.endpoint in ['new_complaint', 'edit_complaint', 'complaint_confirmation'] %}active{% endif %}" aria-label="File a new incident complaint">
+                            <button type="submit" class="sidebar-link w-100 text-start {% if request.endpoint in ['new_complaint', 'edit_complaint', 'complaint_confirmation'] %}active{% endif %}" aria-label="File a new incident complaint" title="File Complaint">
                                 <span class="link-icon"><i class="fa-solid fa-file-pen"></i></span>
-                                <span>File Complaint</span>
+                                <span class="nav-text">File Complaint</span>
                             </button>
                         </form>
-                        <a class="sidebar-link {% if request.endpoint in ['my_complaints', 'respond_information_request'] %}active{% endif %}" href="{{ url_for('my_complaints') }}">
+                        <a class="sidebar-link {% if request.endpoint in ['my_complaints', 'respond_information_request'] %}active{% endif %}" href="{{ url_for('my_complaints') }}" title="My Complaints">
                             <span class="link-icon"><i class="fa-solid fa-folder-open"></i></span>
-                            <span>My Complaints</span>
+                            <span class="nav-text">My Complaints</span>
                         </a>
                     {% endif %}
 
                     {% if session.get('role') == 'admin' %}
                         <span class="nav-section-label">Administration</span>
-                        <a class="sidebar-link {% if request.endpoint in ['admin_dashboard', 'admin_case_review'] %}active{% endif %}" href="{{ url_for('admin_dashboard') }}">
+                        <a class="sidebar-link {% if request.endpoint in ['admin_dashboard', 'admin_case_review'] %}active{% endif %}" href="{{ url_for('admin_dashboard') }}" title="Case Management">
                             <span class="link-icon"><i class="fa-solid fa-briefcase"></i></span>
-                            <span>Case Management</span>
+                            <span class="nav-text">Case Management</span>
                         </a>
                     {% endif %}
                 {% else %}
                     <span class="nav-section-label">Access</span>
-                    <a class="sidebar-link {% if request.endpoint == 'login' %}active{% endif %}" href="{{ url_for('login') }}">
+                    <a class="sidebar-link {% if request.endpoint == 'login' %}active{% endif %}" href="{{ url_for('login') }}" title="Login">
                         <span class="link-icon"><i class="fa-solid fa-lock"></i></span>
-                        <span>Login</span>
+                        <span class="nav-text">Login</span>
                     </a>
-                    <a class="sidebar-link {% if request.endpoint == 'register' %}active{% endif %}" href="{{ url_for('register') }}">
+                    <a class="sidebar-link {% if request.endpoint == 'register' %}active{% endif %}" href="{{ url_for('register') }}" title="Register">
                         <span class="link-icon"><i class="fa-solid fa-user-plus"></i></span>
-                        <span>Register</span>
+                        <span class="nav-text">Register</span>
                     </a>
                 {% endif %}
             </nav>
@@ -126,18 +135,20 @@
                     </div>
                     <form method="POST" action="{{ url_for('logout') }}" class="m-0 p-0 w-100">
                         <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                        <button type="submit" class="btn-sidebar-logout w-100" aria-label="Sign out of ThirdEye">
-                            <span class="link-icon me-2"><i class="fa-solid fa-arrow-right-from-bracket"></i></span>
-                            <span>Logout</span>
+                        <button type="submit" class="btn-sidebar-logout w-100" aria-label="Sign out of ThirdEye" title="Logout">
+                            <span class="link-icon"><i class="fa-solid fa-arrow-right-from-bracket"></i></span>
+                            <span class="logout-text">Logout</span>
                         </button>
                     </form>
                 {% else %}
                     <div class="sidebar-auth-btns">
-                        <a href="{{ url_for('login') }}" class="btn-neon-primary text-center w-100" style="padding: 8px 12px; font-size: 0.86rem;">
-                            Login
+                        <a href="{{ url_for('login') }}" class="btn-neon-primary text-center w-100" style="padding: 8px 12px; font-size: 0.86rem;" title="Login">
+                            <span class="link-icon"><i class="fa-solid fa-lock"></i></span>
+                            <span class="nav-text">Login</span>
                         </a>
-                        <a href="{{ url_for('register') }}" class="btn-neon-secondary text-center w-100" style="padding: 8px 12px; font-size: 0.86rem;">
-                            Register
+                        <a href="{{ url_for('register') }}" class="btn-neon-secondary text-center w-100" style="padding: 8px 12px; font-size: 0.86rem;" title="Register">
+                            <span class="link-icon"><i class="fa-solid fa-user-plus"></i></span>
+                            <span class="nav-text">Register</span>
                         </a>
                     </div>
                 {% endif %}
@@ -152,21 +163,24 @@
                     <button class="mobile-nav-toggle" id="mobileNavToggle" type="button" aria-label="Toggle navigation">
                         <i class="fa-solid fa-bars"></i>
                     </button>
+                    <button class="sidebar-collapse-toggle" id="sidebarCollapseToggle" type="button" aria-label="Collapse or expand sidebar" aria-expanded="true" title="Collapse sidebar">
+                        <i class="fa-solid fa-angles-left" id="sidebarCollapseIcon"></i>
+                    </button>
                     <div>
                         <h1 class="header-page-title">
                             {% if request.endpoint == 'home' %}
                                 {% if session.get('user_id') %}Workspace Dashboard{% else %}ThirdEye Vision Intelligence{% endif %}
-                            {% elif request.endpoint == 'sketch_constructor' %}
+                            {% elif request.endpoint in ['sketch_constructor', 'case_sketch'] %}
                                 Composite Sketch Constructor
                             {% elif request.endpoint == 'photo_to_sketch' %}
                                 Photo-to-Sketch Converter
-                            {% elif request.endpoint == 'recognition' %}
+                            {% elif request.endpoint in ['recognition', 'case_recognition'] %}
                                 Biometric Face Recognition
-                            {% elif request.endpoint == 'create_variations' %}
+                            {% elif request.endpoint in ['create_variations', 'case_variations'] %}
                                 Facial Appearance Variations
-                            {% elif request.endpoint == 'create_poster' %}
+                            {% elif request.endpoint in ['create_poster', 'case_poster'] %}
                                 Printable Poster Generator
-                            {% elif request.endpoint == 'construct_face' %}
+                            {% elif request.endpoint in ['construct_face', 'case_reconstruct'] %}
                                 Facial Reconstruction
                             {% elif request.endpoint in ['new_complaint', 'edit_complaint'] %}
                                 Crime Complaint Wizard
@@ -301,6 +315,65 @@
     <script src="{{ url_for('static', filename='js/theme-manager.js') }}"></script>
     <script>
         window.CSRF_TOKEN = "{{ csrf_token() }}";
+
+        (function initGlobalSidebarController() {
+            const wrapper = document.getElementById('appWrapper');
+            const collapseBtn = document.getElementById('sidebarCollapseToggle');
+            const collapseIcon = document.getElementById('sidebarCollapseIcon');
+
+            function syncSidebarToggleUI(isCollapsed) {
+                if (collapseBtn) {
+                    collapseBtn.setAttribute('aria-expanded', isCollapsed ? 'false' : 'true');
+                    collapseBtn.setAttribute('title', isCollapsed ? 'Expand sidebar' : 'Collapse sidebar');
+                }
+                if (collapseIcon) {
+                    collapseIcon.classList.toggle('fa-angles-left', !isCollapsed);
+                    collapseIcon.classList.toggle('fa-angles-right', isCollapsed);
+                }
+                const pageToggleLbl = document.getElementById('toggleSidebarLabel');
+                if (pageToggleLbl) {
+                    pageToggleLbl.textContent = isCollapsed ? 'Show Suspect Panel' : 'Hide Suspect Panel';
+                }
+            }
+
+            function setSidebarCollapsed(collapsed, persist = true) {
+                if (!wrapper) return;
+                wrapper.classList.toggle('sidebar-collapsed', !!collapsed);
+                if (persist) {
+                    try {
+                        localStorage.setItem('thirdeye_sidebar_collapsed', collapsed ? '1' : '0');
+                    } catch (err) {}
+                }
+                syncSidebarToggleUI(!!collapsed);
+                window.dispatchEvent(new CustomEvent('thirdeye:sidebar-toggle', { detail: { collapsed: !!collapsed } }));
+                setTimeout(function() {
+                    window.dispatchEvent(new Event('resize'));
+                }, 280);
+            }
+
+            window.ThirdEyeSidebar = {
+                toggle: function() {
+                    if (!wrapper) return false;
+                    const nextState = !wrapper.classList.contains('sidebar-collapsed');
+                    setSidebarCollapsed(nextState, true);
+                    return nextState;
+                },
+                setCollapsed: setSidebarCollapsed,
+                isCollapsed: function() {
+                    return !!(wrapper && wrapper.classList.contains('sidebar-collapsed'));
+                }
+            };
+
+            if (collapseBtn) {
+                collapseBtn.addEventListener('click', function() {
+                    window.ThirdEyeSidebar.toggle();
+                });
+            }
+            if (wrapper) {
+                syncSidebarToggleUI(wrapper.classList.contains('sidebar-collapsed'));
+            }
+        })();
+
         document.addEventListener('DOMContentLoaded', function() {
             // Enhanced Mobile navigation drawer toggle & dismiss handlers
             const mobileToggle = document.getElementById('mobileNavToggle');

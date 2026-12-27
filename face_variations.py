@@ -134,7 +134,11 @@ SUPPORTED_GLASSES = [
     'without_glasses',
     'with_glasses',
     'Without glasses',
-    'With glasses'
+    'With glasses',
+    'Keep Original',
+    'Thin Wireframe Glasses',
+    'Dark Acetate Glasses',
+    'Sunglasses / Tinted'
 ]
 
 SUPPORTED_AGE_APPEARANCES = [
@@ -155,7 +159,54 @@ DEFAULT_APPEARANCE_CONFIG = {
     'age_delta': 0,
     'target_age': 25,
     'glasses': 'without_glasses',
-    'headwear': 'None'
+    'headwear': 'None',
+    # Extended Sections A-H visual synthesis controls (default: preserve original)
+    'gender': 'Keep Original',
+    'skin_tone': 'Keep Original',
+    'complexion': 'Keep Original',
+    'face_shape': 'Keep Original',
+    'forehead_shape': 'Keep Original',
+    'jawline': 'Keep Original',
+    'chin_shape': 'Keep Original',
+    'cheek_structure': 'Keep Original',
+    'cheekbones': 'Keep Original',
+    'eye_shape': 'Keep Original',
+    'eye_color': 'Keep Original',
+    'eye_size': 'Keep Original',
+    'eye_spacing': 'Keep Original',
+    'eyebrow_shape': 'Keep Original',
+    'eyebrow_thickness': 'Keep Original',
+    'eyebrow_color': 'Keep Original',
+    'eyelashes': 'Keep Original',
+    'nose_shape': 'Keep Original',
+    'nose_length': 'Keep Original',
+    'nose_width': 'Keep Original',
+    'nose_bridge': 'Keep Original',
+    'nostril_shape': 'Keep Original',
+    'lip_shape': 'Keep Original',
+    'lip_thickness': 'Keep Original',
+    'mouth_width': 'Keep Original',
+    'upper_lip': 'Keep Original',
+    'lower_lip': 'Keep Original',
+    'hair_color': 'Keep Original',
+    'hair_length': 'Keep Original',
+    'hair_texture': 'Keep Original',
+    'hairline': 'Keep Original',
+    'baldness': 'Keep Original',
+    'beard': 'Keep Original',
+    'beard_style': 'Keep Original',
+    'moustache': 'Keep Original',
+    'moustache_style': 'Keep Original',
+    'sideburns': 'Keep Original',
+    'ear_shape': 'Keep Original',
+    'ear_size': 'Keep Original',
+    'spectacles': 'Keep Original',
+    'scars': 'None',
+    'moles': 'None',
+    'birthmarks': 'None',
+    'tattoos': 'None',
+    'wrinkles': 'Keep Original',
+    'modified_sections': None,  # Optional set/list of sections A-H enabled for modification
 }
 
 ASSET_PHOTO_DIR = os.path.join(os.path.dirname(__file__), 'static', 'variation_assets_photo')
@@ -693,14 +744,24 @@ def warp_triangle(img1, img2, t1, t2):
         t2_rect.append(((t2[i][0] - r2[0]), (t2[i][1] - r2[1])))
         t2_rect_int.append((int(t2[i][0] - r2[0]), int(t2[i][1] - r2[1])))
 
-    mask = np.zeros((r2[3], r2[2], 4), dtype=np.float32)
-    cv2.fillConvexPoly(mask, np.int32(t2_rect_int), (1.0, 1.0, 1.0, 1.0), 16, 0)
+    ch = img2.shape[2] if img2.ndim == 3 else 1
+    mask = np.zeros((r2[3], r2[2], ch), dtype=np.float32)
+    fill_val = tuple([1.0] * ch)
+    cv2.fillConvexPoly(mask, np.int32(t2_rect_int), fill_val, 16, 0)
 
-    img1_rect = img1[r1[1]:r1[1] + r1[3], r1[0]:r1[0] + r1[2]]
+    x1_s = max(0, r1[0])
+    y1_s = max(0, r1[1])
+    x2_s = min(img1.shape[1], r1[0] + r1[2])
+    y2_s = min(img1.shape[0], r1[1] + r1[3])
+    img1_rect = img1[y1_s:y2_s, x1_s:x2_s]
     size = (r2[2], r2[3])
 
-    if img1_rect.shape[0] == 0 or img1_rect.shape[1] == 0 or size[0] == 0 or size[1] == 0:
+    if img1_rect.shape[0] <= 0 or img1_rect.shape[1] <= 0 or size[0] <= 0 or size[1] <= 0:
         return
+
+    # Adjust local t1_rect if r1 was clamped at boundary
+    if x1_s != r1[0] or y1_s != r1[1]:
+        t1_rect = [((pt[0] + r1[0] - x1_s), (pt[1] + r1[1] - y1_s)) for pt in t1_rect]
 
     warp_mat = cv2.getAffineTransform(np.float32(t1_rect), np.float32(t2_rect))
     img2_rect = cv2.warpAffine(img1_rect, warp_mat, size, None, flags=cv2.INTER_LINEAR, borderMode=cv2.BORDER_REFLECT_101)
@@ -710,6 +771,8 @@ def warp_triangle(img1, img2, t1, t2):
     if y1 < 0 or x1 < 0 or y2 > img2.shape[0] or x2 > img2.shape[1]:
         return
 
+    if ch == 1 and mask.ndim == 3:
+        mask = mask[:, :, 0]
     img2[y1:y2, x1:x2] = img2[y1:y2, x1:x2] * (1 - mask) + img2_rect * mask
 
 
@@ -718,7 +781,10 @@ def piecewise_affine_warp(src_img, src_pts, dst_pts, out_shape):
     Fast CPU Delaunay piecewise affine warping (~40ms).
     Triangulates destination geometry to ensure seamless, continuous coverage.
     """
-    out_img = np.zeros(out_shape, dtype=src_img.dtype)
+    if len(out_shape) >= 3 and out_shape[2] == 3 and tuple(out_shape) == tuple(src_img.shape):
+        out_img = src_img.copy()
+    else:
+        out_img = np.zeros(out_shape, dtype=src_img.dtype)
     tri = scipy.spatial.Delaunay(dst_pts)
     for simplex in tri.simplices:
         t_src = [src_pts[simplex[0]], src_pts[simplex[1]], src_pts[simplex[2]]]
@@ -1069,13 +1135,59 @@ def render_bald_appearance(canvas, geom, skin_bgr, bg_bgr):
     return (textured_bgr * w_alpha + canvas.astype(np.float32) * (1.0 - w_alpha)).astype(np.uint8)
 
 
+def _tint_hair_bgr(bgr_img, mask_01, hair_color):
+    """Tints segmented hair pixels in LAB+HSV while preserving natural highlights/texture."""
+    if not hair_color:
+        return bgr_img
+    hc = str(hair_color).strip().lower()
+    if hc in ('', 'keep original', 'none'):
+        return bgr_img
+
+    palette = {
+        'jet black': {'L_mul': 0.52, 'a': 128.0, 'b': 128.0, 'sat_mul': 0.25},
+        'black': {'L_mul': 0.58, 'a': 128.0, 'b': 128.0, 'sat_mul': 0.30},
+        'dark brown': {'L_mul': 0.72, 'a': 134.0, 'b': 138.0, 'sat_mul': 0.75},
+        'light brown': {'L_mul': 1.12, 'a': 136.0, 'b': 148.0, 'sat_mul': 0.85},
+        'auburn / red': {'L_mul': 0.96, 'a': 148.0, 'b': 146.0, 'sat_mul': 1.05},
+        'blonde': {'L_mul': 1.52, 'a': 130.0, 'b': 158.0, 'sat_mul': 0.85},
+        'grey / white': {'L_mul': 1.65, 'a': 128.0, 'b': 126.0, 'sat_mul': 0.08},
+        'salt & pepper': {'L_mul': 1.24, 'a': 128.0, 'b': 126.0, 'sat_mul': 0.16},
+    }
+    spec = palette.get(hc)
+    if not spec:
+        return bgr_img
+
+    h, w = bgr_img.shape[:2]
+    m = np.clip(mask_01.astype(np.float32), 0.0, 1.0)
+    if m.ndim == 2:
+        m = m[:, :, np.newaxis]
+
+    lab = cv2.cvtColor(bgr_img, cv2.COLOR_BGR2LAB).astype(np.float32)
+    L = lab[:, :, 0]
+    new_L = np.clip(L * spec['L_mul'] + (25.0 if spec['L_mul'] > 1.3 else 0.0), 10.0, 242.0)
+
+    if hc == 'salt & pepper':
+        rng = np.random.default_rng(42)
+        silver_strand = cv2.GaussianBlur(rng.uniform(0.0, 1.0, (h, w)).astype(np.float32), (3, 7), 1.0)
+        strand_mask = (silver_strand > 0.56).astype(np.float32)
+        new_L = np.clip(L * 0.72 * (1.0 - strand_mask) + np.clip(L * 1.75 + 40.0, 0, 245) * strand_mask, 12.0, 245.0)
+
+    out_lab = lab.copy()
+    out_lab[:, :, 0] = new_L
+    out_lab[:, :, 1] = lab[:, :, 1] * (1.0 - 0.75 * spec['sat_mul']) + spec['a'] * (0.75 * spec['sat_mul']) if spec['sat_mul'] > 0.2 else spec['a']
+    out_lab[:, :, 2] = lab[:, :, 2] * (1.0 - 0.75 * spec['sat_mul']) + spec['b'] * (0.75 * spec['sat_mul']) if spec['sat_mul'] > 0.2 else spec['b']
+
+    tinted_bgr = cv2.cvtColor(np.clip(out_lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
+    return np.clip(tinted_bgr * m + bgr_img.astype(np.float32) * (1.0 - m), 0, 255).astype(np.uint8)
+
+
 # -------------------------------------------------------------------------
 # STAGE 7: GEOMETRY-AWARE HAIRSTYLE WARPING
 # -------------------------------------------------------------------------
 
-def render_selected_hairstyle(canvas, geom, hair_style, is_cap_worn=False):
+def render_selected_hairstyle(canvas, geom, hair_style, is_cap_worn=False, hair_color='Keep Original', hair_length='Keep Original', hair_texture='Keep Original'):
     """
-    Phase 4.6: Photographic Hairstyle Synthesis with Anatomical Alignment.
+    Phase 4.6: Photographic Hairstyle Synthesis with Anatomical Alignment + Optional Hair Dye Grading.
     Features:
       - High-resolution photographic assets from static/variation_assets_photo/
       - Person-specific 2D affine warping conforming to head roll angle theta
@@ -1128,9 +1240,20 @@ def render_selected_hairstyle(canvas, geom, hair_style, is_cap_worn=False):
     }
     d = DONORS.get(hair_style, DONORS['Short'])
 
-    # Independent scale factors matching skull proportions
+    # Independent scale factors matching skull proportions + hair_length scaling
+    len_low = str(hair_length or '').strip().lower()
+    sy_len_mult = 1.0
+    if 'very short' in len_low or 'buzz' in len_low:
+        sy_len_mult = 0.86
+    elif len_low == 'short':
+        sy_len_mult = 0.94
+    elif 'medium' in len_low or 'shoulder' in len_low:
+        sy_len_mult = 1.06
+    elif len_low == 'long':
+        sy_len_mult = 1.16
+
     sx = (fw / d['fw']) * (0.95 if hair_style == 'Short' else 1.0)
-    sy = (fh / d['fh']) * (0.95 if hair_style == 'Short' else 1.0)
+    sy = (fh / d['fh']) * (0.95 if hair_style == 'Short' else 1.0) * sy_len_mult
 
     # Anatomical target anchor
     if hair_style == 'Curly':
@@ -1197,6 +1320,8 @@ def render_selected_hairstyle(canvas, geom, hair_style, is_cap_worn=False):
     w_lab[:, :, 1] = np.clip(w_lab[:, :, 1] + (ambient_A - 128.0) * 0.16, 0, 255)
     w_lab[:, :, 2] = np.clip(w_lab[:, :, 2] + (ambient_B - 128.0) * 0.16, 0, 255)
     harmonized_bgr = cv2.cvtColor(np.clip(w_lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR)
+    if hair_color and str(hair_color).lower() not in ('keep original', 'none', ''):
+        harmonized_bgr = _tint_hair_bgr(harmonized_bgr, (clean_alpha > 0.15).astype(np.float32), hair_color)
 
     ca3 = np.dstack([clean_alpha] * 3)
     return (harmonized_bgr.astype(np.float32) * ca3 + canvas.astype(np.float32) * (1.0 - ca3)).astype(np.uint8)
@@ -1505,16 +1630,10 @@ def render_selected_headwear(canvas, geom, headwear, regions=None):
 def render_selected_glasses(canvas, geom, glasses_option):
     """
     Renders realistic, anatomically anchored spectacles on facial landmarks.
-    Anchored to pupil_L, pupil_R, nasion, temple_L, temple_R, conforming to head roll theta.
-    Includes:
-      - High-definition dark graphite acetate frame rims conforming to facial tilt
-      - Upper rim bevel highlight
-      - Anatomical bridge across nasion / nasal root
-      - Temple hinge arms connecting to temporal margins
-      - Anti-reflective lens sheen (translucent diagonal reflection highlight)
-      - Subtle ambient contact shadow under frame on nose and cheekbones
+    Supports Wireframe, Dark Acetate, and Tinted Sunglasses modes.
     """
-    if not glasses_option or str(glasses_option).strip().lower() in ('without_glasses', 'without glasses', 'none', 'false', 'no'):
+    g_low = str(glasses_option or '').strip().lower()
+    if not g_low or g_low in ('without_glasses', 'without glasses', 'keep original', 'none', 'false', 'no'):
         return canvas
 
     out = canvas.copy()
@@ -1531,12 +1650,15 @@ def render_selected_glasses(canvas, geom, glasses_option):
     temple_L = geom['temple_L']
     temple_R = geom['temple_R']
 
-    rim_w = int(0.24 * fw) # half-width of each lens rim
-    rim_h = int(0.16 * fh) # half-height of each lens rim
-    thickness = max(2, int(fw * 0.012))
+    is_wireframe = ('wire' in g_low or 'thin' in g_low)
+    is_sunglass = ('sunglass' in g_low or 'tint' in g_low)
 
-    frame_color = (32, 34, 38)
-    frame_bevel = (75, 80, 88)
+    rim_w = int(0.165 * fw)
+    rim_h = int(0.125 * fh)
+    thickness = max(1, int(fw * (0.006 if is_wireframe else 0.013)))
+
+    frame_color = (110, 116, 124) if is_wireframe else ((18, 18, 22) if is_sunglass else (32, 34, 38))
+    frame_bevel = (185, 192, 200) if is_wireframe else (75, 80, 88)
 
     # 1. Subtle drop shadow layer on face
     shadow_layer = np.zeros((h, w), dtype=np.float32)
@@ -1548,12 +1670,17 @@ def render_selected_glasses(canvas, geom, glasses_option):
     shadow_layer = cv2.GaussianBlur(shadow_layer, (15, 15), 4.0)
     out = (out.astype(np.float32) * (1.0 - shadow_layer[:, :, np.newaxis] * 0.35)).clip(0, 255).astype(np.uint8)
 
-    # 2. Transparent Lens Glare / Anti-Reflective Sheen Layer
+    # 2. Lens tint (for sunglasses) + anti-reflective lens sheen
     lens_layer = out.copy()
     for p in [pupil_L, pupil_R]:
         lens_mask = np.zeros((h, w), dtype=np.uint8)
         cv2.ellipse(lens_mask, (int(p[0]), int(p[1])), (rim_w - thickness, rim_h - thickness),
                     int(angle), 0, 360, 255, -1)
+        if is_sunglass:
+            lm_f = cv2.GaussianBlur(lens_mask.astype(np.float32) / 255.0, (5, 5), 1.0)[:, :, np.newaxis]
+            tint_bgr = np.array([32.0, 28.0, 24.0], dtype=np.float32)
+            lens_layer = np.clip(lens_layer.astype(np.float32) * (1.0 - lm_f * 0.68) + tint_bgr * (lm_f * 0.68), 0, 255).astype(np.uint8)
+
         glare = np.zeros((h, w), dtype=np.uint8)
         g_center = p - 0.04 * fh * u_perp - 0.03 * fw * u_par
         g_pts = np.array([
@@ -1833,6 +1960,749 @@ def _apply_procedural_age_adjustment(canvas, geom, age_delta, regions=None):
 
 
 # -------------------------------------------------------------------------
+# STAGE 10.5: STRUCTURAL LANDMARK MORPH, OCULAR/SKIN/DERMAL SYNTHESIS
+# -------------------------------------------------------------------------
+
+def _is_active(val):
+    return bool(val) and str(val).strip().lower() not in ('', 'keep original', 'none', 'natural / normal')
+
+
+def _apply_landmark_structure_morph(canvas, geom, cfg):
+    """
+    Unified Delaunay piecewise-affine landmark morph driven by Sections B, C (geometry),
+    D (Nose), E (Mouth & Lips), Gender, and Ear Shape/Size controls.
+    Executes in a single geometric pass to prevent multi-pass interpolation blur.
+    """
+    h, w = geom['h'], geom['w']
+    fw, fh = float(geom['fw']), float(geom['fh'])
+    u_par = geom['u_par'].astype(np.float32)
+    u_perp = geom['u_perp'].astype(np.float32)
+
+    chin = geom['chin'].astype(np.float32).copy()
+    l_brow = geom['l_brow'].astype(np.float32).copy()
+    r_brow = geom['r_brow'].astype(np.float32).copy()
+    l_eye = geom['l_eye'].astype(np.float32).copy()
+    r_eye = geom['r_eye'].astype(np.float32).copy()
+    nose_tip = geom['nose_tip'].astype(np.float32).copy()
+    nasion = geom['nasion'].astype(np.float32).copy()
+    subnasale = geom['subnasale'].astype(np.float32).copy()
+    lips = geom['lips'].astype(np.float32).copy()
+    hairline_C = geom['hairline_C'].astype(np.float32).copy()
+    temple_L = geom['temple_L'].astype(np.float32).copy()
+    temple_R = geom['temple_R'].astype(np.float32).copy()
+    ear_L = geom['ear_L'].astype(np.float32).copy()
+    ear_R = geom['ear_R'].astype(np.float32).copy()
+
+    src_pts = np.vstack([
+        chin, l_brow, r_brow, l_eye, r_eye, nose_tip,
+        [nasion, subnasale, hairline_C, temple_L, temple_R, ear_L, ear_R],
+        lips[:12]
+    ]).astype(np.float32)
+
+    d_chin = chin.copy()
+    d_lbrow = l_brow.copy()
+    d_rbrow = r_brow.copy()
+    d_leye = l_eye.copy()
+    d_reye = r_eye.copy()
+    d_ntip = nose_tip.copy()
+    d_nasion = nasion.copy()
+    d_sub = subnasale.copy()
+    d_hair = hairline_C.copy()
+    d_tempL = temple_L.copy()
+    d_tempR = temple_R.copy()
+    d_earL = ear_L.copy()
+    d_earR = ear_R.copy()
+    d_lips = lips[:12].copy()
+
+    # Helper to shift left/right contour symmetrically relative to nose bridge center
+    cx = float(nasion[0])
+
+    # 1. Gender dimorphism cues (if explicitly altered)
+    g_low = str(cfg.get('gender', '')).strip().lower()
+    if g_low == 'male':
+        for i in [3, 4, 5]:
+            d_chin[i] -= 0.025 * fw * u_par
+        for i in [11, 12, 13]:
+            d_chin[i] += 0.025 * fw * u_par
+        d_lbrow += 0.010 * fh * u_perp
+        d_rbrow += 0.010 * fh * u_perp
+    elif g_low == 'female':
+        for i in [3, 4, 5]:
+            d_chin[i] += 0.024 * fw * u_par
+        for i in [11, 12, 13]:
+            d_chin[i] -= 0.024 * fw * u_par
+        d_lbrow[2:4] -= 0.015 * fh * u_perp
+        d_rbrow[1:3] -= 0.015 * fh * u_perp
+
+    # 2. Section B: Face Shape, Forehead, Jawline, Chin, Cheeks
+    fs = str(cfg.get('face_shape', '')).strip().lower()
+    if 'round' in fs:
+        for i in range(2, 6):
+            d_chin[i] -= 0.042 * fw * u_par
+        for i in range(11, 15):
+            d_chin[i] += 0.042 * fw * u_par
+        for i in range(6, 11):
+            d_chin[i] -= 0.022 * fh * u_perp
+    elif 'oval' in fs:
+        for i in range(3, 6):
+            d_chin[i] += 0.022 * fw * u_par
+        for i in range(11, 14):
+            d_chin[i] -= 0.022 * fw * u_par
+        for i in range(6, 11):
+            d_chin[i] += 0.020 * fh * u_perp
+    elif 'square' in fs:
+        for i in [3, 4, 5]:
+            d_chin[i] -= 0.052 * fw * u_par + 0.012 * fh * u_perp
+        for i in [11, 12, 13]:
+            d_chin[i] += 0.052 * fw * u_par + 0.012 * fh * u_perp
+        d_chin[6] -= 0.015 * fw * u_par
+        d_chin[10] += 0.015 * fw * u_par
+    elif 'diamond' in fs:
+        for i in [1, 2]:
+            d_chin[i] -= 0.038 * fw * u_par
+        for i in [14, 15]:
+            d_chin[i] += 0.038 * fw * u_par
+        d_tempL += 0.032 * fw * u_par
+        d_tempR -= 0.032 * fw * u_par
+        for i in range(5, 8):
+            d_chin[i] += 0.032 * fw * u_par
+        for i in range(9, 12):
+            d_chin[i] -= 0.032 * fw * u_par
+    elif 'heart' in fs:
+        d_tempL -= 0.035 * fw * u_par
+        d_tempR += 0.035 * fw * u_par
+        for i in range(5, 8):
+            d_chin[i] += 0.042 * fw * u_par
+        for i in range(9, 12):
+            d_chin[i] -= 0.042 * fw * u_par
+        d_chin[8] += 0.020 * fh * u_perp
+    elif 'rectangular' in fs or 'long' in fs:
+        for i in range(5, 12):
+            d_chin[i] += 0.044 * fh * u_perp
+        d_hair -= 0.022 * fh * u_perp
+        if 'long' in fs:
+            for i in range(1, 5):
+                d_chin[i] += 0.028 * fw * u_par
+            for i in range(12, 16):
+                d_chin[i] -= 0.028 * fw * u_par
+
+    fh_sh = str(cfg.get('forehead_shape', '')).strip().lower()
+    if 'broad' in fh_sh:
+        d_tempL -= 0.040 * fw * u_par
+        d_tempR += 0.040 * fw * u_par
+    elif 'narrow' in fh_sh:
+        d_tempL += 0.040 * fw * u_par
+        d_tempR -= 0.040 * fw * u_par
+    elif 'high' in fh_sh:
+        d_hair -= 0.045 * fh * u_perp
+    elif 'low' in fh_sh:
+        d_hair += 0.038 * fh * u_perp
+
+    jaw = str(cfg.get('jawline', '')).strip().lower()
+    if 'soft' in jaw:
+        d_chin[4] += 0.030 * fw * u_par
+        d_chin[5] += 0.022 * fw * u_par
+        d_chin[12] -= 0.030 * fw * u_par
+        d_chin[11] -= 0.022 * fw * u_par
+    elif 'defined' in jaw or 'wide' in jaw:
+        d_chin[4] -= 0.042 * fw * u_par
+        d_chin[5] -= 0.030 * fw * u_par
+        d_chin[12] += 0.042 * fw * u_par
+        d_chin[11] += 0.030 * fw * u_par
+    elif 'narrow' in jaw:
+        for i in range(3, 7):
+            d_chin[i] += 0.042 * fw * u_par
+        for i in range(10, 14):
+            d_chin[i] -= 0.042 * fw * u_par
+
+    chin_s = str(cfg.get('chin_shape', '')).strip().lower()
+    if 'pointed' in chin_s:
+        d_chin[7] += 0.028 * fw * u_par
+        d_chin[9] -= 0.028 * fw * u_par
+        d_chin[8] += 0.032 * fh * u_perp
+    elif 'square' in chin_s:
+        d_chin[6] -= 0.026 * fw * u_par
+        d_chin[7] -= 0.026 * fw * u_par + 0.010 * fh * u_perp
+        d_chin[9] += 0.026 * fw * u_par + 0.010 * fh * u_perp
+        d_chin[10] += 0.026 * fw * u_par
+    elif 'rounded' in chin_s:
+        d_chin[8] -= 0.018 * fh * u_perp
+
+    chk = str(cfg.get('cheek_structure', '')).strip().lower()
+    if 'full' in chk:
+        for i in [1, 2, 3]:
+            d_chin[i] -= 0.032 * fw * u_par
+        for i in [13, 14, 15]:
+            d_chin[i] += 0.032 * fw * u_par
+    elif 'slim' in chk:
+        for i in [1, 2, 3]:
+            d_chin[i] += 0.034 * fw * u_par
+        for i in [13, 14, 15]:
+            d_chin[i] -= 0.034 * fw * u_par
+
+    cb = str(cfg.get('cheekbones', '')).strip().lower()
+    if 'prominent' in cb:
+        d_chin[1] -= 0.030 * fw * u_par + 0.015 * fh * u_perp
+        d_chin[15] += 0.030 * fw * u_par - 0.015 * fh * u_perp
+    elif 'low' in cb:
+        d_chin[1] += 0.024 * fw * u_par
+        d_chin[15] -= 0.024 * fw * u_par
+
+    # 3. Section C: Eye Size, Spacing, Shape & Brow Shape
+    eye_cL = d_leye.mean(axis=0)
+    eye_cR = d_reye.mean(axis=0)
+    es = str(cfg.get('eye_size', '')).strip().lower()
+    if es == 'small':
+        d_leye = eye_cL + (d_leye - eye_cL) * 0.85
+        d_reye = eye_cR + (d_reye - eye_cR) * 0.85
+    elif es == 'large':
+        d_leye = eye_cL + (d_leye - eye_cL) * 1.18
+        d_reye = eye_cR + (d_reye - eye_cR) * 1.18
+
+    esp = str(cfg.get('eye_spacing', '')).strip().lower()
+    if 'close' in esp:
+        d_leye += 0.026 * fw * u_par
+        d_lbrow += 0.020 * fw * u_par
+        d_reye -= 0.026 * fw * u_par
+        d_rbrow -= 0.020 * fw * u_par
+    elif 'wide' in esp:
+        d_leye -= 0.030 * fw * u_par
+        d_lbrow -= 0.024 * fw * u_par
+        d_reye += 0.030 * fw * u_par
+        d_rbrow += 0.024 * fw * u_par
+
+    esh = str(cfg.get('eye_shape', '')).strip().lower()
+    if 'round' in esh:
+        d_leye[[1, 2]] -= 0.012 * fh * u_perp
+        d_leye[[4, 5]] += 0.012 * fh * u_perp
+        d_reye[[1, 2]] -= 0.012 * fh * u_perp
+        d_reye[[4, 5]] += 0.012 * fh * u_perp
+    elif 'almond' in esh:
+        d_leye[0] -= 0.012 * fh * u_perp + 0.010 * fw * u_par
+        d_reye[3] -= 0.012 * fh * u_perp - 0.010 * fw * u_par
+    elif 'hooded' in esh:
+        d_lbrow += 0.015 * fh * u_perp
+        d_rbrow += 0.015 * fh * u_perp
+        d_leye[[1, 2]] += 0.008 * fh * u_perp
+        d_reye[[1, 2]] += 0.008 * fh * u_perp
+
+    ebs = str(cfg.get('eyebrow_shape', '')).strip().lower()
+    if 'arched' in ebs:
+        d_lbrow[2] -= 0.026 * fh * u_perp
+        d_lbrow[1] -= 0.015 * fh * u_perp
+        d_rbrow[2] -= 0.026 * fh * u_perp
+        d_rbrow[3] -= 0.015 * fh * u_perp
+    elif 'straight' in ebs:
+        y_l = d_lbrow[:, 1].mean()
+        y_r = d_rbrow[:, 1].mean()
+        d_lbrow[:, 1] = d_lbrow[:, 1] * 0.35 + y_l * 0.65
+        d_rbrow[:, 1] = d_rbrow[:, 1] * 0.35 + y_r * 0.65
+    elif 'rounded' in ebs:
+        d_lbrow[1:4] -= 0.014 * fh * u_perp
+        d_rbrow[1:4] -= 0.014 * fh * u_perp
+
+    # 4. Section D: Nose Shape, Length, Width, Bridge, Nostrils
+    nose_c = d_sub.copy()
+    nl = str(cfg.get('nose_length', '')).strip().lower()
+    if nl == 'short':
+        d_ntip -= 0.036 * fh * u_perp
+        d_sub -= 0.036 * fh * u_perp
+    elif nl == 'long':
+        d_ntip += 0.038 * fh * u_perp
+        d_sub += 0.038 * fh * u_perp
+
+    nsh = str(cfg.get('nose_shape', '')).strip().lower()
+    if 'aquiline' in nsh or 'hooked' in nsh:
+        d_ntip[2] += 0.026 * fh * u_perp
+        d_sub += 0.022 * fh * u_perp
+    elif 'button' in nsh or 'upturned' in nsh:
+        d_ntip -= 0.026 * fh * u_perp
+        d_sub -= 0.020 * fh * u_perp
+    elif 'bulbous' in nsh:
+        d_ntip[0] -= 0.025 * fw * u_par
+        d_ntip[4] += 0.025 * fw * u_par
+        d_ntip[2] += 0.012 * fh * u_perp
+
+    nw = str(cfg.get('nose_width', '')).strip().lower()
+    ns_trig = str(cfg.get('nostril_shape', '')).strip().lower()
+    nose_scale_x = 1.0
+    if nw == 'narrow' or ns_trig == 'narrow':
+        nose_scale_x = 0.83
+    elif nw == 'wide' or 'flared' in ns_trig:
+        nose_scale_x = 1.19
+    if nose_scale_x != 1.0:
+        for i in range(len(d_ntip)):
+            d_ntip[i, 0] = nose_c[0] + (d_ntip[i, 0] - nose_c[0]) * nose_scale_x
+
+    # 5. Section E: Mouth Width, Lip Shape, Upper/Lower Lip Thickness
+    lip_c = d_lips.mean(axis=0)
+    mw = str(cfg.get('mouth_width', '')).strip().lower()
+    lsh = str(cfg.get('lip_shape', '')).strip().lower()
+    lip_w_mult = 0.85 if mw == 'narrow' else (1.16 if (mw == 'wide' or lsh == 'wide') else 1.0)
+    if lip_w_mult != 1.0:
+        d_lips[:, 0] = lip_c[0] + (d_lips[:, 0] - lip_c[0]) * lip_w_mult
+
+    lt = str(cfg.get('lip_thickness', '')).strip().lower()
+    ul = str(cfg.get('upper_lip', '')).strip().lower()
+    ll = str(cfg.get('lower_lip', '')).strip().lower()
+    up_mult = 1.26 if ('full' in ul or ('full' in lt and ul in ('', 'keep original'))) else (0.78 if ('thin' in ul or ('thin' in lt and ul in ('', 'keep original'))) else 1.0)
+    lo_mult = 1.28 if ('full' in ll or ('full' in lt and ll in ('', 'keep original'))) else (0.78 if ('thin' in ll or ('thin' in lt and ll in ('', 'keep original'))) else 1.0)
+    if up_mult != 1.0:
+        for i in range(1, 6):
+            d_lips[i, 1] = lip_c[1] + (d_lips[i, 1] - lip_c[1]) * up_mult
+    if lo_mult != 1.0:
+        for i in range(7, 12):
+            d_lips[i, 1] = lip_c[1] + (d_lips[i, 1] - lip_c[1]) * lo_mult
+
+    if 'bow' in lsh:
+        d_lips[2] -= 0.010 * fh * u_perp
+        d_lips[4] -= 0.010 * fh * u_perp
+        d_lips[3] += 0.005 * fh * u_perp
+    elif 'flat' in lsh:
+        y_top = d_lips[1:6, 1].mean()
+        d_lips[2:5, 1] = y_top
+
+    # 6. Section H: Ear Size / Shape
+    esize = str(cfg.get('ear_size', '')).strip().lower()
+    eshape = str(cfg.get('ear_shape', '')).strip().lower()
+    if esize == 'large' or 'prominent' in eshape or 'detached' in eshape:
+        d_earL -= 0.036 * fw * u_par
+        d_earR += 0.036 * fw * u_par
+    elif esize == 'small' or 'narrow' in eshape or 'attached' in eshape:
+        d_earL += 0.028 * fw * u_par
+        d_earR -= 0.028 * fw * u_par
+
+    dst_pts = np.vstack([
+        d_chin, d_lbrow, d_rbrow, d_leye, d_reye, d_ntip,
+        [d_nasion, d_sub, d_hair, d_tempL, d_tempR, d_earL, d_earR],
+        d_lips
+    ]).astype(np.float32)
+
+    max_disp = float(np.max(np.linalg.norm(dst_pts - src_pts, axis=1)))
+    if max_disp < 0.45:
+        return canvas
+
+    # Fixed border anchor grid to lock outer background & collar cleanly
+    bx = [0, w // 4, w // 2, (3 * w) // 4, w - 1]
+    by = [0, h // 4, h // 2, (3 * h) // 4, h - 1]
+    border = []
+    for x in bx:
+        border.append([x, 0])
+        border.append([x, h - 1])
+    for y in by[1:-1]:
+        border.append([0, y])
+        border.append([w - 1, y])
+    border_pts = np.array(border, dtype=np.float32)
+
+    all_src = np.vstack([src_pts, border_pts])
+    all_dst = np.vstack([dst_pts, border_pts])
+
+    warped = piecewise_affine_warp(canvas, all_src, all_dst, canvas.shape)
+    # Also draw nose bridge shading tweak if High / Broad bridge
+    nb = str(cfg.get('nose_bridge', '')).strip().lower()
+    if nb == 'high':
+        bridge_mask = np.zeros((h, w), dtype=np.float32)
+        p1 = tuple(np.int32(d_nasion))
+        p2 = tuple(np.int32(d_ntip[2]))
+        cv2.line(bridge_mask, p1, p2, 1.0, max(2, int(0.03 * fw)))
+        bridge_mask = cv2.GaussianBlur(bridge_mask, (9, 9), 2.5)[:, :, np.newaxis]
+        warped = np.clip(warped.astype(np.float32) + 16.0 * bridge_mask, 0, 255).astype(np.uint8)
+    elif nb == 'broad':
+        bridge_mask = np.zeros((h, w), dtype=np.float32)
+        p1 = tuple(np.int32(d_nasion))
+        p2 = tuple(np.int32(d_ntip[2]))
+        cv2.line(bridge_mask, p1, p2, 1.0, max(4, int(0.06 * fw)))
+        bridge_mask = cv2.GaussianBlur(bridge_mask, (11, 11), 3.0)[:, :, np.newaxis]
+        warped = np.clip(warped.astype(np.float32) - 10.0 * bridge_mask, 0, 255).astype(np.uint8)
+    return warped
+
+
+def _apply_skin_and_complexion(canvas, geom, regions, cfg):
+    """Adjusts skin tone (LAB lightness/warmth) and dermal smoothness strictly inside skin mask."""
+    st = str(cfg.get('skin_tone', '')).strip().lower()
+    comp = str(cfg.get('complexion', '')).strip().lower()
+    if not (_is_active(st) or _is_active(comp)):
+        return canvas
+
+    skin_mask = np.clip(regions['face_skin'] + regions.get('neck', 0) + regions.get('ears', 0) * 0.7, 0.0, 1.0)
+    # Strictly exclude eyes, brows, mouth/lips, hair
+    for excl in ('left_eye', 'right_eye', 'left_eyebrow', 'right_eyebrow', 'mouth_lips'):
+        if excl in regions:
+            skin_mask *= (1.0 - np.clip(regions[excl], 0.0, 1.0))
+    skin_mask = cv2.GaussianBlur(skin_mask, (9, 9), 2.0)[:, :, np.newaxis]
+
+    out = canvas.astype(np.float32)
+    lab = cv2.cvtColor(canvas, cv2.COLOR_BGR2LAB).astype(np.float32)
+
+    tone_deltas = {
+        'fair': (+26.0, +2.0, -3.0),
+        'light': (+16.0, +2.0, +2.0),
+        'medium': (-4.0, +3.0, +8.0),
+        'olive': (-10.0, -3.0, +12.0),
+        'brown': (-28.0, +6.0, +16.0),
+        'dark': (-46.0, +5.0, +12.0),
+    }
+    if st in tone_deltas:
+        dL, dA, dB = tone_deltas[st]
+        lab[:, :, 0] = np.clip(lab[:, :, 0] + dL, 12.0, 248.0)
+        lab[:, :, 1] = np.clip(lab[:, :, 1] + dA, 100.0, 160.0)
+        lab[:, :, 2] = np.clip(lab[:, :, 2] + dB, 105.0, 175.0)
+        toned = cv2.cvtColor(np.clip(lab, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
+        out = out * (1.0 - skin_mask) + toned * skin_mask
+
+    if 'clear' in comp or 'smooth' in comp:
+        sm = cv2.bilateralFilter(np.clip(out, 0, 255).astype(np.uint8), 9, 45, 45).astype(np.float32)
+        out = out * (1.0 - skin_mask * 0.55) + sm * (skin_mask * 0.55)
+    elif 'weathered' in comp or 'textured' in comp:
+        gray = cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_BGR2GRAY).astype(np.float32)
+        hp = (gray - cv2.GaussianBlur(gray, (5, 5), 1.0))[:, :, np.newaxis]
+        out = np.clip(out + hp * 0.55 * skin_mask, 0.0, 255.0)
+    elif 'pale' in comp:
+        out = out * (1.0 - skin_mask * 0.25) + np.clip(out + 18.0, 0, 255) * (skin_mask * 0.25)
+    elif 'warm tan' in comp or 'wheatish' in comp:
+        lab2 = cv2.cvtColor(np.clip(out, 0, 255).astype(np.uint8), cv2.COLOR_BGR2LAB).astype(np.float32)
+        lab2[:, :, 0] = np.clip(lab2[:, :, 0] - 8.0, 10, 245)
+        lab2[:, :, 2] = np.clip(lab2[:, :, 2] + 10.0, 110, 175)
+        tan_bgr = cv2.cvtColor(np.clip(lab2, 0, 255).astype(np.uint8), cv2.COLOR_LAB2BGR).astype(np.float32)
+        out = out * (1.0 - skin_mask) + tan_bgr * skin_mask
+
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+def _apply_ocular_and_brow_pigment(canvas, geom, regions, cfg):
+    """Adjusts iris colour, eyebrow thickness/colour, and upper eyelash density."""
+    eye_col = str(cfg.get('eye_color', '')).strip().lower()
+    eb_thick = str(cfg.get('eyebrow_thickness', '')).strip().lower()
+    eb_col = str(cfg.get('eyebrow_color', '')).strip().lower()
+    lashes = str(cfg.get('eyelashes', '')).strip().lower()
+
+    if not any(_is_active(x) for x in (eye_col, eb_thick, eb_col, lashes)):
+        return canvas
+
+    out = canvas.copy()
+    h, w = geom['h'], geom['w']
+    fw, fh = float(geom['fw']), float(geom['fh'])
+
+    # 1. Iris Pigment Recoloration
+    iris_palettes = {
+        'dark brown': (28, 36, 56),
+        'light brown / hazel': (42, 92, 128),
+        'black': (18, 18, 22),
+        'blue': (175, 118, 52),
+        'green': (76, 132, 74),
+        'grey': (142, 136, 130),
+    }
+    if eye_col in iris_palettes:
+        target_bgr = np.array(iris_palettes[eye_col], dtype=np.float32)
+        gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).astype(np.float32)
+        for eye_pts, p_center in ((geom['l_eye'], geom['pupil_L']), (geom['r_eye'], geom['pupil_R'])):
+            eye_poly = cv2.convexHull(np.int32(eye_pts))
+            eye_mask = np.zeros((h, w), dtype=np.float32)
+            cv2.fillPoly(eye_mask, [eye_poly], 1.0)
+            eye_w = float(np.linalg.norm(eye_pts[3] - eye_pts[0]))
+            iris_r = max(3, int(eye_w * 0.23))
+            pupil_r = max(1, int(iris_r * 0.42))
+            iris_ring = np.zeros((h, w), dtype=np.float32)
+            cv2.circle(iris_ring, (int(p_center[0]), int(p_center[1])), iris_r, 1.0, -1, cv2.LINE_AA)
+            cv2.circle(iris_ring, (int(p_center[0]), int(p_center[1])), pupil_r, 0.0, -1, cv2.LINE_AA)
+            # Restrict to darker non-sclera pixels inside eye contour
+            non_sclera = np.clip((205.0 - gray) / 65.0, 0.0, 1.0)
+            m = cv2.GaussianBlur(iris_ring * eye_mask * non_sclera, (3, 3), 0.8)[:, :, np.newaxis]
+            lum = (gray / 140.0)[:, :, np.newaxis]
+            colored = np.clip(target_bgr * np.clip(lum, 0.45, 1.45), 8.0, 235.0)
+            out = np.clip(out.astype(np.float32) * (1.0 - m * 0.72) + colored * (m * 0.72), 0, 255).astype(np.uint8)
+
+    # 2. Eyebrow Thickness & Pigment
+    brow_mask = np.clip(regions['left_eyebrow'] + regions['right_eyebrow'], 0.0, 1.0)
+    if eb_thick == 'thin':
+        # Lightly blend upper/lower brow margin toward local skin tone
+        eroded = cv2.erode(brow_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (3, 5)))
+        trim = cv2.GaussianBlur(np.clip(brow_mask - eroded, 0.0, 1.0), (5, 5), 1.0)[:, :, np.newaxis]
+        skin = np.array(geom['skin_bgr'], dtype=np.float32)
+        out = np.clip(out.astype(np.float32) * (1.0 - trim * 0.65) + skin * (trim * 0.65), 0, 255).astype(np.uint8)
+        brow_mask = eroded
+    elif 'thick' in eb_thick or 'bushy' in eb_thick:
+        dil = cv2.dilate(brow_mask, cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (5, 5)))
+        extra = np.clip(dil - brow_mask, 0.0, 1.0)
+        rng = np.random.default_rng(19)
+        hair_g = rng.uniform(0.35, 0.85, (h, w)).astype(np.float32)
+        m_ext = cv2.GaussianBlur(extra * hair_g, (3, 3), 0.7)[:, :, np.newaxis]
+        out = np.clip(out.astype(np.float32) * (1.0 - m_ext * 0.55) + np.array([28.0, 30.0, 34.0], dtype=np.float32) * (m_ext * 0.55), 0, 255).astype(np.uint8)
+        brow_mask = dil
+
+    if _is_active(eb_col):
+        brow_palette = {
+            'black': 'Jet Black',
+            'dark brown': 'Dark Brown',
+            'light brown': 'Light Brown',
+            'grey / salt & pepper': 'Salt & Pepper',
+            'blonde': 'Blonde',
+        }
+        mapped = brow_palette.get(eb_col, 'Dark Brown')
+        out = _tint_hair_bgr(out, cv2.GaussianBlur(brow_mask, (5, 5), 1.0), mapped)
+
+    # 3. Upper Eyelash Density
+    if 'thick' in lashes or 'prominent' in lashes or 'dense' in lashes:
+        lash_mask = np.zeros((h, w), dtype=np.float32)
+        t_px = max(2, int(round(0.010 * fh))) if 'prominent' in lashes else max(1, int(round(0.007 * fh)))
+        for eye_pts in (geom['l_eye'], geom['r_eye']):
+            upper_arc = np.int32(eye_pts[:4])
+            cv2.polylines(lash_mask, [upper_arc], False, 1.0, thickness=t_px, lineType=cv2.LINE_AA)
+        lash_mask = cv2.GaussianBlur(lash_mask, (3, 3), 0.7)[:, :, np.newaxis]
+        out = np.clip(out.astype(np.float32) * (1.0 - lash_mask * 0.62) + 18.0 * (lash_mask * 0.62), 0, 255).astype(np.uint8)
+
+    return out
+
+
+def _apply_hairline_and_baldness(canvas, geom, regions, cfg, skin_bgr, bg_bgr):
+    """Handles Hairline shape, partial/temple baldness, texture cues, and Keep-Original hair tinting."""
+    h, w = geom['h'], geom['w']
+    fw, fh = float(geom['fw']), float(geom['fh'])
+    u_par, u_perp = geom['u_par'], geom['u_perp']
+    hl_C = geom['hairline_C']
+    out = canvas.copy()
+
+    hair_style = cfg.get('hair_style', 'Keep Original')
+    hair_color = cfg.get('hair_color', 'Keep Original')
+    baldness = str(cfg.get('baldness', '')).strip().lower()
+    hairline = str(cfg.get('hairline', '')).strip().lower()
+    htex = str(cfg.get('hair_texture', '')).strip().lower()
+
+    # Keep Original hairstyle + modified color/texture
+    if hair_style == 'Keep Original' and baldness != 'completely bald':
+        hair_mask = regions.get('hair', np.zeros((h, w), dtype=np.float32))
+        if _is_active(hair_color) and np.max(hair_mask) > 0.1:
+            out = _tint_hair_bgr(out, hair_mask, hair_color)
+        if 'coarse' in htex or 'curly' in htex:
+            gray = cv2.cvtColor(out, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            hp = (gray - cv2.GaussianBlur(gray, (5, 5), 1.0))[:, :, np.newaxis]
+            hm = hair_mask[:, :, np.newaxis]
+            out = np.clip(out.astype(np.float32) + hp * 0.45 * hm, 0, 255).astype(np.uint8)
+        elif 'smooth' in htex or 'straight' in htex:
+            sm = cv2.bilateralFilter(out, 9, 45, 45).astype(np.float32)
+            hm = hair_mask[:, :, np.newaxis]
+            out = np.clip(out.astype(np.float32) * (1.0 - hm * 0.45) + sm * (hm * 0.45), 0, 255).astype(np.uint8)
+
+    # Receding hairline / M-shaped / High Forehead / Thinning Crown / Partially Bald
+    recede_mask = np.zeros((h, w), dtype=np.float32)
+    if 'receding' in hairline or 'receding' in baldness or 'partially' in baldness or 'high forehead' in hairline or 'thinning' in baldness:
+        tL = hl_C - 0.25 * fw * u_par - 0.04 * fh * u_perp
+        tR = hl_C + 0.25 * fw * u_par - 0.04 * fh * u_perp
+        cv2.ellipse(recede_mask, (int(tL[0]), int(tL[1])), (int(0.16 * fw), int(0.09 * fh)), 0, 0, 360, 1.0, -1)
+        cv2.ellipse(recede_mask, (int(tR[0]), int(tR[1])), (int(0.16 * fw), int(0.09 * fh)), 0, 0, 360, 1.0, -1)
+        if 'high' in hairline or 'partially' in baldness:
+            top_c = hl_C - 0.08 * fh * u_perp
+            cv2.ellipse(recede_mask, (int(top_c[0]), int(top_c[1])), (int(0.28 * fw), int(0.11 * fh)), 0, 0, 360, 1.0, -1)
+        if 'thinning' in baldness:
+            crown_c = hl_C - 0.14 * fh * u_perp
+            cv2.ellipse(recede_mask, (int(crown_c[0]), int(crown_c[1])), (int(0.20 * fw), int(0.09 * fh)), 0, 0, 360, 0.72, -1)
+        recede_mask = cv2.GaussianBlur(recede_mask, (17, 17), 5.0)[:, :, np.newaxis]
+        skin_tone = np.array(skin_bgr, dtype=np.float32)
+        out = np.clip(out.astype(np.float32) * (1.0 - recede_mask * 0.78) + skin_tone * (recede_mask * 0.78), 0, 255).astype(np.uint8)
+    elif 'widow' in hairline:
+        peak = np.array([
+            hl_C - 0.10 * fw * u_par - 0.03 * fh * u_perp,
+            hl_C + 0.10 * fw * u_par - 0.03 * fh * u_perp,
+            hl_C + 0.065 * fh * u_perp,
+        ], dtype=np.int32)
+        peak_m = np.zeros((h, w), dtype=np.float32)
+        cv2.fillPoly(peak_m, [peak], 1.0)
+        peak_m = cv2.GaussianBlur(peak_m, (7, 7), 1.8)[:, :, np.newaxis]
+        dark_tone = np.array([32.0, 32.0, 36.0], dtype=np.float32)
+        out = np.clip(out.astype(np.float32) * (1.0 - peak_m * 0.70) + dark_tone * (peak_m * 0.70), 0, 255).astype(np.uint8)
+
+    return out
+
+
+def _apply_facial_hair_extended(canvas, geom, regions, cfg):
+    """Synthesizes Goatee, tapered Sideburns, and Thin/Thick Moustache variants."""
+    out = canvas.copy()
+    h, w = geom['h'], geom['w']
+    fw, fh = float(geom['fw']), float(geom['fh'])
+    u_par, u_perp = geom['u_par'], geom['u_perp']
+    b_style = str(cfg.get('beard_style', '')).strip().lower()
+    m_style = str(cfg.get('moustache_style', '')).strip().lower()
+    sideburns = str(cfg.get('sideburns', '')).strip().lower()
+    hcol = str(cfg.get('hair_color', '')).strip().lower()
+
+    hair_bgr = np.array([30.0, 32.0, 36.0], dtype=np.float32)
+    if 'grey' in hcol or 'white' in hcol:
+        hair_bgr = np.array([155.0, 155.0, 158.0], dtype=np.float32)
+    elif 'blonde' in hcol:
+        hair_bgr = np.array([85.0, 132.0, 156.0], dtype=np.float32)
+    elif 'brown' in hcol:
+        hair_bgr = np.array([42.0, 56.0, 74.0], dtype=np.float32)
+
+    rng = np.random.default_rng(77)
+
+    # Goatee (chin + soul patch around vermilion border)
+    if 'goatee' in b_style:
+        g_mask = np.zeros((h, w), dtype=np.float32)
+        pts = np.vstack([
+            [geom['mouth_L'] + 0.04 * fh * u_perp],
+            [geom['chin'][7] + 0.02 * fh * u_perp],
+            [geom['chin'][8] + 0.03 * fh * u_perp],
+            [geom['chin'][9] + 0.02 * fh * u_perp],
+            [geom['mouth_R'] + 0.04 * fh * u_perp],
+            [geom['bottom_lip'][3] + 0.015 * fh * u_perp],
+        ])
+        cv2.fillPoly(g_mask, [cv2.convexHull(np.int32(pts))], 1.0)
+        cv2.fillPoly(g_mask, [cv2.convexHull(np.int32(geom['lips']))], 0.0)
+        g_mask = cv2.GaussianBlur(g_mask, (9, 9), 2.5)
+        grain = rng.uniform(0.70, 1.0, (h, w)).astype(np.float32)
+        gm = np.clip(g_mask * grain, 0.0, 1.0)[:, :, np.newaxis]
+        out = np.clip(out.astype(np.float32) * (1.0 - gm * 0.68) + hair_bgr * (gm * 0.68), 0, 255).astype(np.uint8)
+
+    # Moustache styles (Thin / Pencil vs Thick / Handlebar)
+    if _is_active(m_style) and cfg.get('facial_hair') in ('Moustache', 'Beard + Moustache', 'Keep Original'):
+        if 'thin' in m_style or 'pencil' in m_style:
+            m_mask = np.zeros((h, w), dtype=np.float32)
+            p_m = np.int32([geom['mouth_L'] - 0.015 * fh * u_perp, geom['subnasale'] + 0.015 * fh * u_perp, geom['mouth_R'] - 0.015 * fh * u_perp])
+            cv2.polylines(m_mask, [p_m], False, 1.0, max(2, int(0.016 * fh)), cv2.LINE_AA)
+            cv2.fillPoly(m_mask, [cv2.convexHull(np.int32(geom['lips']))], 0.0)
+            mm = cv2.GaussianBlur(m_mask, (3, 3), 0.9)[:, :, np.newaxis]
+            out = np.clip(out.astype(np.float32) * (1.0 - mm * 0.72) + hair_bgr * (mm * 0.72), 0, 255).astype(np.uint8)
+        elif 'handlebar' in m_style or 'thick' in m_style:
+            m_mask = np.zeros((h, w), dtype=np.float32)
+            curl_L = geom['mouth_L'] - 0.03 * fw * u_par - 0.02 * fh * u_perp
+            curl_R = geom['mouth_R'] + 0.03 * fw * u_par - 0.02 * fh * u_perp
+            pts_hb = np.int32([curl_L, geom['mouth_L'], geom['subnasale'] + 0.01 * fh * u_perp, geom['mouth_R'], curl_R])
+            cv2.polylines(m_mask, [pts_hb], False, 1.0, max(3, int(0.032 * fh)), cv2.LINE_AA)
+            cv2.fillPoly(m_mask, [cv2.convexHull(np.int32(geom['lips']))], 0.0)
+            mm = cv2.GaussianBlur(m_mask, (5, 5), 1.2)[:, :, np.newaxis]
+            out = np.clip(out.astype(np.float32) * (1.0 - mm * 0.75) + hair_bgr * (mm * 0.75), 0, 255).astype(np.uint8)
+
+    # Tapered Sideburns (Medium vs Long / Thick)
+    if sideburns in ('medium', 'long / thick'):
+        sb_mask = np.zeros((h, w), dtype=np.float32)
+        sb_len = 0.24 * fh if 'long' in sideburns else 0.14 * fh
+        sb_w = max(3, int(0.038 * fw)) if 'long' in sideburns else max(2, int(0.024 * fw))
+        for start_pt, sign in ((geom['temple_L'], +1), (geom['temple_R'], -1)):
+            s1 = start_pt + 0.02 * fh * u_perp + sign * 0.01 * fw * u_par
+            s2 = s1 + sb_len * u_perp + sign * 0.02 * fw * u_par
+            cv2.line(sb_mask, (int(s1[0]), int(s1[1])), (int(s2[0]), int(s2[1])), 1.0, sb_w, cv2.LINE_AA)
+        grain = rng.uniform(0.65, 1.0, (h, w)).astype(np.float32)
+        sm = cv2.GaussianBlur(sb_mask * grain, (5, 5), 1.3)[:, :, np.newaxis]
+        out = np.clip(out.astype(np.float32) * (1.0 - sm * 0.65) + hair_bgr * (sm * 0.65), 0, 255).astype(np.uint8)
+
+    return out
+
+
+def _apply_dermal_features(canvas, geom, regions, cfg):
+    """Places landmark-anchored Wrinkles, Scars, Moles, Birthmarks, and Facial/Neck Tattoos."""
+    out = canvas.copy().astype(np.float32)
+    h, w = geom['h'], geom['w']
+    fw, fh = float(geom['fw']), float(geom['fh'])
+    u_par, u_perp = geom['u_par'], geom['u_perp']
+    skin_env = regions.get('face_skin', np.ones((h, w), dtype=np.float32))
+
+    # 1. Explicit Wrinkles level override (independent of age slider)
+    wr = str(cfg.get('wrinkles', '')).strip().lower()
+    if _is_active(wr):
+        if 'minimal' in wr or 'smooth' in wr:
+            sm = cv2.bilateralFilter(canvas, 9, 50, 50).astype(np.float32)
+            m = skin_env[:, :, np.newaxis] * 0.50
+            out = out * (1.0 - m) + sm * m
+        else:
+            strength = 0.38 if 'light' in wr else (0.72 if 'moderate' in wr else 1.0)
+            crease = np.zeros((h, w), dtype=np.float32)
+            for frac in (0.14, 0.21, 0.28):
+                yc = geom['mid_brow'] - frac * fh * u_perp
+                p1 = yc - 0.28 * fw * u_par
+                p2 = yc + 0.28 * fw * u_par
+                cv2.line(crease, (int(p1[0]), int(p1[1])), (int(p2[0]), int(p2[1])), 26.0 * strength, max(1, int(1.6 * strength)), cv2.LINE_AA)
+            crease = cv2.GaussianBlur(crease, (5, 5), 1.2) * skin_env
+            out = np.clip(out - crease[:, :, np.newaxis], 0, 255)
+
+    # 2. Scars
+    scar = str(cfg.get('scars', '')).strip().lower()
+    if _is_active(scar):
+        scar_mask = np.zeros((h, w), dtype=np.float32)
+        if 'left cheek' in scar:
+            c = geom['l_eye'][4] + 0.14 * fh * u_perp - 0.04 * fw * u_par
+            cv2.line(scar_mask, tuple(np.int32(c - 0.07 * fw * u_par)), tuple(np.int32(c + 0.08 * fw * u_par + 0.05 * fh * u_perp)), 1.0, max(2, int(0.012 * fw)), cv2.LINE_AA)
+        elif 'right cheek' in scar:
+            c = geom['r_eye'][4] + 0.14 * fh * u_perp + 0.04 * fw * u_par
+            cv2.line(scar_mask, tuple(np.int32(c - 0.08 * fw * u_par + 0.04 * fh * u_perp)), tuple(np.int32(c + 0.07 * fw * u_par)), 1.0, max(2, int(0.012 * fw)), cv2.LINE_AA)
+        elif 'forehead' in scar:
+            c = geom['mid_brow'] - 0.16 * fh * u_perp + 0.10 * fw * u_par
+            cv2.line(scar_mask, tuple(np.int32(c - 0.05 * fw * u_par - 0.04 * fh * u_perp)), tuple(np.int32(c + 0.05 * fw * u_par + 0.04 * fh * u_perp)), 1.0, max(2, int(0.012 * fw)), cv2.LINE_AA)
+        elif 'eyebrow' in scar:
+            c = geom['r_brow'][2]
+            cv2.line(scar_mask, tuple(np.int32(c - 0.02 * fw * u_par - 0.03 * fh * u_perp)), tuple(np.int32(c + 0.02 * fw * u_par + 0.04 * fh * u_perp)), 1.0, max(2, int(0.014 * fw)), cv2.LINE_AA)
+        elif 'chin' in scar:
+            c = geom['chin_tip'] - 0.04 * fh * u_perp
+            cv2.line(scar_mask, tuple(np.int32(c - 0.05 * fw * u_par)), tuple(np.int32(c + 0.05 * fw * u_par)), 1.0, max(2, int(0.012 * fw)), cv2.LINE_AA)
+        sm = cv2.GaussianBlur(scar_mask, (5, 5), 1.1)[:, :, np.newaxis]
+        scar_tint = np.array([150.0, 152.0, 178.0], dtype=np.float32)
+        out = out * (1.0 - sm * 0.58) + scar_tint * (sm * 0.58)
+
+    # 3. Moles
+    mole = str(cfg.get('moles', '')).strip().lower()
+    if _is_active(mole):
+        mole_pt = None
+        if 'left cheek' in mole:
+            mole_pt = geom['l_eye'][4] + 0.14 * fh * u_perp - 0.02 * fw * u_par
+        elif 'right cheek' in mole:
+            mole_pt = geom['r_eye'][4] + 0.14 * fh * u_perp + 0.02 * fw * u_par
+        elif 'above lip' in mole:
+            mole_pt = geom['mouth_R'] - 0.02 * fw * u_par - 0.025 * fh * u_perp
+        elif 'forehead' in mole:
+            mole_pt = geom['mid_brow'] - 0.17 * fh * u_perp - 0.12 * fw * u_par
+        elif 'chin' in mole:
+            mole_pt = geom['chin_tip'] - 0.055 * fh * u_perp + 0.04 * fw * u_par
+        if mole_pt is not None:
+            mm = np.zeros((h, w), dtype=np.float32)
+            cv2.circle(mm, (int(mole_pt[0]), int(mole_pt[1])), max(2, int(0.012 * fw)), 1.0, -1, cv2.LINE_AA)
+            mm = cv2.GaussianBlur(mm, (3, 3), 0.7)[:, :, np.newaxis]
+            out = out * (1.0 - mm * 0.78) + np.array([28.0, 32.0, 44.0], dtype=np.float32) * (mm * 0.78)
+
+    # 4. Birthmarks
+    bm = str(cfg.get('birthmarks', '')).strip().lower()
+    if _is_active(bm):
+        b_pt = None
+        if 'left cheek' in bm:
+            b_pt = geom['l_eye'][4] + 0.16 * fh * u_perp - 0.06 * fw * u_par
+        elif 'right cheek' in bm:
+            b_pt = geom['r_eye'][4] + 0.16 * fh * u_perp + 0.06 * fw * u_par
+        elif 'forehead' in bm:
+            b_pt = geom['mid_brow'] - 0.15 * fh * u_perp + 0.14 * fw * u_par
+        if b_pt is not None:
+            b_mask = np.zeros((h, w), dtype=np.float32)
+            cv2.ellipse(b_mask, (int(b_pt[0]), int(b_pt[1])), (int(0.06 * fw), int(0.035 * fh)), 18, 0, 360, 1.0, -1)
+            b_mask = cv2.GaussianBlur(b_mask, (11, 11), 3.0)[:, :, np.newaxis]
+            b_col = np.array([72.0, 74.0, 108.0], dtype=np.float32)
+            out = out * (1.0 - b_mask * 0.36) + b_col * (b_mask * 0.36)
+
+    # 5. Tattoos (Neck / Temple / Cheek)
+    tat = str(cfg.get('tattoos', '')).strip().lower()
+    if _is_active(tat):
+        t_pt = None
+        if 'neck' in tat:
+            t_pt = geom['chin'][12] + 0.14 * fh * u_perp
+        elif 'temple' in tat:
+            t_pt = geom['temple_L'] + 0.02 * fh * u_perp + 0.04 * fw * u_par
+        elif 'cheek' in tat:
+            t_pt = geom['r_eye'][4] + 0.15 * fh * u_perp + 0.05 * fw * u_par
+        if t_pt is not None:
+            tm = np.zeros((h, w), dtype=np.float32)
+            r_tat = max(6, int(0.048 * fw))
+            pts_star = []
+            for k in range(5):
+                a1 = np.radians(k * 72 - 90)
+                a2 = np.radians(k * 72 + 36 - 90)
+                pts_star.append([int(t_pt[0] + r_tat * np.cos(a1)), int(t_pt[1] + r_tat * np.sin(a1))])
+                pts_star.append([int(t_pt[0] + 0.42 * r_tat * np.cos(a2)), int(t_pt[1] + 0.42 * r_tat * np.sin(a2))])
+            cv2.polylines(tm, [np.array(pts_star, dtype=np.int32)], True, 1.0, max(1, int(0.008 * fw)), cv2.LINE_AA)
+            cv2.circle(tm, (int(t_pt[0]), int(t_pt[1])), int(r_tat * 0.85), 0.7, max(1, int(0.006 * fw)), cv2.LINE_AA)
+            tm = cv2.GaussianBlur(tm, (3, 3), 0.6)[:, :, np.newaxis]
+            ink = np.array([72.0, 58.0, 44.0], dtype=np.float32)
+            out = out * (1.0 - tm * 0.65) + ink * (tm * 0.65)
+
+    return np.clip(out, 0, 255).astype(np.uint8)
+
+
+# -------------------------------------------------------------------------
 # STAGE 11: CONFIGURATION PARSING
 # -------------------------------------------------------------------------
 
@@ -1927,14 +2797,29 @@ def parse_and_validate_config(config_dict=None):
 
     cfg['target_age'] = max(10, min(90, cfg['current_age'] + cfg['age_delta']))
 
-    # Glasses mapping
-    raw_glasses = config_dict.get('glasses') or config_dict.get('eyewear')
+    # Glasses mapping (accepts spectacles from Section H or legacy glasses key)
+    raw_glasses = config_dict.get('spectacles') or config_dict.get('glasses') or config_dict.get('eyewear')
     if raw_glasses is not None:
-        g_str = str(raw_glasses).strip().lower()
-        if g_str in ('with glasses', 'with_glasses', 'glasses', 'yes', 'true', '1'):
+        g_str = str(raw_glasses).strip()
+        g_low = g_str.lower()
+        if g_low in ('keep original', 'without_glasses', 'without glasses', 'none', 'false', '0', ''):
+            cfg['glasses'] = 'without_glasses'
+            cfg['spectacles'] = g_str if g_low == 'keep original' else 'without_glasses'
+        elif 'wire' in g_low:
+            cfg['glasses'] = 'Thin Wireframe Glasses'
+            cfg['spectacles'] = 'Thin Wireframe Glasses'
+        elif 'sunglass' in g_low or 'tint' in g_low:
+            cfg['glasses'] = 'Sunglasses / Tinted'
+            cfg['spectacles'] = 'Sunglasses / Tinted'
+        elif 'acetate' in g_low or 'dark' in g_low:
+            cfg['glasses'] = 'Dark Acetate Glasses'
+            cfg['spectacles'] = 'Dark Acetate Glasses'
+        elif g_low in ('with glasses', 'with_glasses', 'glasses', 'yes', 'true', '1'):
             cfg['glasses'] = 'with_glasses'
+            cfg['spectacles'] = 'with_glasses'
         else:
             cfg['glasses'] = 'without_glasses'
+            cfg['spectacles'] = 'Keep Original'
     else:
         cfg['glasses'] = 'without_glasses'
 
@@ -1944,6 +2829,66 @@ def parse_and_validate_config(config_dict=None):
         cfg['headwear'] = hw
     else:
         cfg['headwear'] = 'None'
+
+    # Direct string pass-through for extended Sections A-H visual parameters
+    ext_keys = (
+        'gender', 'skin_tone', 'complexion',
+        'face_shape', 'forehead_shape', 'jawline', 'chin_shape', 'cheek_structure', 'cheekbones',
+        'eye_shape', 'eye_color', 'eye_size', 'eye_spacing', 'eyebrow_shape', 'eyebrow_thickness', 'eyebrow_color', 'eyelashes',
+        'nose_shape', 'nose_length', 'nose_width', 'nose_bridge', 'nostril_shape',
+        'lip_shape', 'lip_thickness', 'mouth_width', 'upper_lip', 'lower_lip',
+        'hair_color', 'hair_length', 'hair_texture', 'hairline', 'baldness',
+        'beard', 'beard_style', 'moustache', 'moustache_style', 'sideburns',
+        'ear_shape', 'ear_size', 'scars', 'moles', 'birthmarks', 'tattoos', 'wrinkles'
+    )
+    for k in ext_keys:
+        v = config_dict.get(k) or config_dict.get(f'phys_{k}')
+        if v is not None and str(v).strip() != '':
+            cfg[k] = str(v).strip()
+
+    # Map Section G structured beard/moustache controls into canonical facial_hair if facial_hair is not explicitly set
+    if not config_dict.get('facial_hair'):
+        b_flag = str(cfg.get('beard', '')).strip().lower()
+        b_sty = str(cfg.get('beard_style', '')).strip()
+        m_flag = str(cfg.get('moustache', '')).strip().lower()
+        m_sty = str(cfg.get('moustache_style', '')).strip().lower()
+        if b_flag == 'no' and m_flag == 'no':
+            cfg['facial_hair'] = 'Clean Shaven'
+        elif b_sty in SUPPORTED_FACIAL_HAIR:
+            cfg['facial_hair'] = b_sty
+        elif b_sty.lower() == 'goatee':
+            cfg['facial_hair'] = 'Moustache' if m_flag == 'yes' else 'Clean Shaven'
+        elif b_flag == 'yes' and m_flag == 'yes':
+            cfg['facial_hair'] = 'Beard + Moustache'
+        elif b_flag == 'yes':
+            cfg['facial_hair'] = 'Full Beard'
+        elif m_flag == 'yes' or _is_active(m_sty):
+            cfg['facial_hair'] = 'Moustache'
+
+    # Map baldness == Completely Bald into Bald hairstyle cleanly
+    if str(cfg.get('baldness', '')).strip().lower() == 'completely bald' and cfg['hair_style'] == 'Keep Original':
+        cfg['hair_style'] = 'Bald'
+
+    # Respect modified_sections whitelist if caller explicitly enabled section-scoped editing
+    mod_secs = config_dict.get('modified_sections')
+    if mod_secs is not None:
+        allowed_secs = {str(s).strip().upper() for s in mod_secs}
+        cfg['modified_sections'] = sorted(allowed_secs)
+        section_fields = {
+            'A': {'gender': 'Keep Original', 'skin_tone': 'Keep Original', 'complexion': 'Keep Original', 'age_delta': 0},
+            'B': {'face_shape': 'Keep Original', 'forehead_shape': 'Keep Original', 'jawline': 'Keep Original', 'chin_shape': 'Keep Original', 'cheek_structure': 'Keep Original', 'cheekbones': 'Keep Original'},
+            'C': {'eye_shape': 'Keep Original', 'eye_color': 'Keep Original', 'eye_size': 'Keep Original', 'eye_spacing': 'Keep Original', 'eyebrow_shape': 'Keep Original', 'eyebrow_thickness': 'Keep Original', 'eyebrow_color': 'Keep Original', 'eyelashes': 'Keep Original'},
+            'D': {'nose_shape': 'Keep Original', 'nose_length': 'Keep Original', 'nose_width': 'Keep Original', 'nose_bridge': 'Keep Original', 'nostril_shape': 'Keep Original'},
+            'E': {'lip_shape': 'Keep Original', 'lip_thickness': 'Keep Original', 'mouth_width': 'Keep Original', 'upper_lip': 'Keep Original', 'lower_lip': 'Keep Original'},
+            'F': {'hair_style': 'Keep Original', 'hair_color': 'Keep Original', 'hair_length': 'Keep Original', 'hair_texture': 'Keep Original', 'hairline': 'Keep Original', 'baldness': 'Keep Original'},
+            'G': {'facial_hair': 'Keep Original', 'beard': 'Keep Original', 'beard_style': 'Keep Original', 'moustache': 'Keep Original', 'moustache_style': 'Keep Original', 'sideburns': 'Keep Original'},
+            'H': {'ear_shape': 'Keep Original', 'ear_size': 'Keep Original', 'glasses': 'without_glasses', 'spectacles': 'Keep Original', 'headwear': 'None', 'scars': 'None', 'moles': 'None', 'birthmarks': 'None', 'tattoos': 'None', 'wrinkles': 'Keep Original'},
+        }
+        for sec, defaults in section_fields.items():
+            if sec not in allowed_secs:
+                for dk, dv in defaults.items():
+                    cfg[dk] = dv
+        cfg['target_age'] = max(10, min(90, cfg['current_age'] + cfg['age_delta']))
 
     return cfg
 
@@ -1983,34 +2928,64 @@ def generate_single_appearance_variation(base_bgr, geom, config):
     age_delta = int(config.get('age_delta', 0))
     headwear = config.get('headwear', 'None')
 
-    # Step 1: Explicit 18-region anatomical segmentation map (BiSeNet parser + landmark geometry)
-    regions = build_anatomical_region_map(base_bgr, geom)
+    # Step 1: Coherent Landmark Structure Morph (Sections B, C-shape, D, E, Gender, Ears)
+    canvas = _apply_landmark_structure_morph(base_bgr.copy(), geom, config)
 
-    # Step 2: Clean Shaven: remove beard and moustache if present
-    canvas = clean_shave_beard_if_needed(base_bgr.copy(), geom, facial_hair, skin_bgr, regions=regions)
+    # Re-extract geometry on morphed landmarks if geometry shifted substantially
+    morph_geom = geom
+    if canvas is not base_bgr:
+        try:
+            g2 = extract_face_geometry(canvas)
+            if g2 is not None:
+                morph_geom = g2
+        except Exception:
+            morph_geom = geom
 
-    # Step 3: Suppress original hair cleanly into background plate using authoritative hair mask
-    canvas = suppress_original_hair(canvas, geom, hair_style, headwear, bg_bgr, skin_bgr=skin_bgr, regions=regions)
+    # Step 2: Explicit 18-region anatomical segmentation map (BiSeNet parser + landmark geometry)
+    regions = build_anatomical_region_map(canvas, morph_geom)
 
-    # Step 4: Learned Face Re-Aging (FRAN ONNX with procedural fallback)
-    canvas = apply_age_adjustment(canvas, geom, age_delta, regions=regions, current_age=current_age)
+    # Step 3: Clean Shaven: remove beard and moustache if present
+    canvas = clean_shave_beard_if_needed(canvas, morph_geom, facial_hair, skin_bgr, regions=regions)
 
-    # Step 5: Scalp or Hairstyle
+    # Step 4: Suppress original hair cleanly into background plate using authoritative hair mask
+    canvas = suppress_original_hair(canvas, morph_geom, hair_style, headwear, bg_bgr, skin_bgr=skin_bgr, regions=regions)
+
+    # Step 5: Skin Tone & Complexion Synthesis (Section A)
+    canvas = _apply_skin_and_complexion(canvas, morph_geom, regions, config)
+
+    # Step 6: Learned Face Re-Aging (FRAN ONNX with procedural fallback)
+    canvas = apply_age_adjustment(canvas, morph_geom, age_delta, regions=regions, current_age=current_age)
+
+    # Step 7: Hairline, Baldness, Keep-Original Hair Dye / Texture & Selected Hairstyle
+    canvas = _apply_hairline_and_baldness(canvas, morph_geom, regions, config, skin_bgr, bg_bgr)
     is_cap = (headwear in ['Cap', 'Turban'])
-    if hair_style == 'Bald':
-        canvas = render_bald_appearance(canvas, geom, skin_bgr, bg_bgr)
+    if hair_style == 'Bald' or str(config.get('baldness', '')).strip().lower() == 'completely bald':
+        canvas = render_bald_appearance(canvas, morph_geom, skin_bgr, bg_bgr)
     else:
-        canvas = render_selected_hairstyle(canvas, geom, hair_style, is_cap_worn=is_cap)
+        canvas = render_selected_hairstyle(
+            canvas, morph_geom, hair_style,
+            is_cap_worn=is_cap,
+            hair_color=config.get('hair_color', 'Keep Original'),
+            hair_length=config.get('hair_length', 'Keep Original'),
+            hair_texture=config.get('hair_texture', 'Keep Original')
+        )
 
-    # Step 6: Facial hair (if not Clean Shaven)
-    canvas = render_selected_facial_hair(canvas, geom, facial_hair, regions=regions)
+    # Step 8: Ocular (Iris Colour, Brow Thickness/Colour, Eyelashes)
+    canvas = _apply_ocular_and_brow_pigment(canvas, morph_geom, regions, config)
 
-    # Step 7: Headwear
-    canvas = render_selected_headwear(canvas, geom, headwear, regions=regions)
+    # Step 9: Facial hair (Standard + Goatee / Sideburns / Moustache styles)
+    canvas = render_selected_facial_hair(canvas, morph_geom, facial_hair, regions=regions)
+    canvas = _apply_facial_hair_extended(canvas, morph_geom, regions, config)
 
-    # Step 8: Glasses / Eyewear
+    # Step 10: Dermal markings (Wrinkles, Scars, Moles, Birthmarks, Tattoos)
+    canvas = _apply_dermal_features(canvas, morph_geom, regions, config)
+
+    # Step 11: Headwear
+    canvas = render_selected_headwear(canvas, morph_geom, headwear, regions=regions)
+
+    # Step 12: Glasses / Eyewear
     glasses = config.get('glasses', 'without_glasses')
-    canvas = render_selected_glasses(canvas, geom, glasses)
+    canvas = render_selected_glasses(canvas, morph_geom, glasses)
 
     return canvas
 
@@ -2103,70 +3078,112 @@ def generate_multi_appearance_variations(
     user_glasses = primary_cfg['glasses']
     cur_age = primary_cfg['current_age']
 
+    # Build variations strictly respecting user-selected modifiable sections (when provided)
+    mod_secs = set(primary_cfg.get('modified_sections') or []) if primary_cfg.get('modified_sections') is not None else None
+    target_count = max(1, min(6, int(count or 4)))
+
     # 1. Primary Selection (Exact user configuration)
     cfg1 = primary_cfg.copy()
-    label1 = "PRIMARY CUSTOM APPEARANCE"
-    desc1 = f"{cfg1['hair_style']} hair, {cfg1['facial_hair']}, {format_age_label(cfg1['age_delta'], cur_age)}, {'with glasses' if cfg1['glasses'] == 'with_glasses' else 'without glasses'}"
+    label1 = "PRIMARY SELECTED VARIATION"
+    desc1 = f"{cfg1['hair_style']} hair, {cfg1['facial_hair']}, {format_age_label(cfg1['age_delta'], cur_age)}, {cfg1.get('spectacles') if cfg1['glasses'] != 'without_glasses' else 'Without glasses'}"
 
-    # 2. Age Progression Variant
-    cfg2 = primary_cfg.copy()
-    if user_age_delta >= 10:
-        prog_age = 20
-    elif user_age_delta <= -10:
-        prog_age = -20
-    else:
-        prog_age = 15
-    cfg2['age_delta'] = prog_age
-    cfg2['target_age'] = max(10, min(90, cur_age + prog_age))
-    label2 = "AGE PROGRESSION VARIANT"
-    desc2 = f"Maturity progression ({format_age_label(prog_age, cur_age)}), {cfg2['hair_style']} hair, {cfg2['facial_hair']}"
+    candidate_pool = []
 
-    # 3. Facial Grooming Variant
-    cfg3 = primary_cfg.copy()
-    grooming_alts = {
-        'Full Beard': 'Moustache',
-        'Clean Shaven': 'Light Stubble',
-        'Light Stubble': 'Full Beard',
-        'Moustache': 'Full Beard',
-        'Beard + Moustache': 'Light Stubble',
-        'Heavy Stubble': 'Clean Shaven',
-        'Keep Original': 'Full Beard'
-    }
-    alt_fh = grooming_alts.get(user_fh, 'Light Stubble')
-    cfg3['facial_hair'] = alt_fh
-    label3 = "FACIAL GROOMING VARIANT"
-    desc3 = f"{alt_fh} facial styling, {cfg3['hair_style']} hair, {format_age_label(cfg3['age_delta'], cur_age)}"
+    # Candidate A: Age progression (only if unrestricted or Section A active)
+    if mod_secs is None or 'A' in mod_secs:
+        c_age = primary_cfg.copy()
+        prog_age = 20 if user_age_delta >= 10 else (-20 if user_age_delta <= -10 else 15)
+        if prog_age == user_age_delta:
+            prog_age = 10
+        c_age['age_delta'] = prog_age
+        c_age['target_age'] = max(10, min(90, cur_age + prog_age))
+        candidate_pool.append((c_age, "AGE PROGRESSION VARIANT", f"Maturity progression ({format_age_label(prog_age, cur_age)}), {c_age['hair_style']} hair, {c_age['facial_hair']}"))
 
-    # 4. Alternative Hairstyle Variant
-    cfg4 = primary_cfg.copy()
-    hair_alts = {
-        'Curly': 'Wavy',
-        'Bald': 'Short',
-        'Long': 'Wavy',
-        'Short': 'Straight',
-        'Straight': 'Short',
-        'Wavy': 'Curly',
-        'Keep Original': 'Short'
-    }
-    alt_hair = hair_alts.get(user_hair, 'Short')
-    cfg4['hair_style'] = alt_hair
-    label4 = "ALTERNATIVE HAIRSTYLE VARIANT"
-    desc4 = f"{alt_hair} hairstyle, {cfg4['facial_hair']}, {format_age_label(cfg4['age_delta'], cur_age)}"
+    # Candidate B: Facial Grooming (only if unrestricted or Section G active)
+    if mod_secs is None or 'G' in mod_secs:
+        c_fh = primary_cfg.copy()
+        grooming_alts = {
+            'Full Beard': 'Moustache',
+            'Clean Shaven': 'Light Stubble',
+            'Light Stubble': 'Full Beard',
+            'Moustache': 'Full Beard',
+            'Beard + Moustache': 'Light Stubble',
+            'Heavy Stubble': 'Clean Shaven',
+            'Keep Original': 'Full Beard'
+        }
+        alt_fh = grooming_alts.get(user_fh, 'Light Stubble')
+        c_fh['facial_hair'] = alt_fh
+        candidate_pool.append((c_fh, "FACIAL GROOMING VARIANT", f"{alt_fh} grooming, {c_fh['hair_style']} hair, {format_age_label(c_fh['age_delta'], cur_age)}"))
 
-    # 5. Disguise / Eyewear Variant
-    cfg5 = primary_cfg.copy()
-    alt_glasses = 'without_glasses' if user_glasses == 'with_glasses' else 'with_glasses'
-    cfg5['glasses'] = alt_glasses
-    label5 = "DISGUISE / EYEWEAR VARIANT"
-    desc5 = f"{'With glasses' if alt_glasses == 'with_glasses' else 'Without glasses'} (disguise comparison), {cfg5['hair_style']} hair, {cfg5['facial_hair']}"
+    # Candidate C: Hairstyle / Color (only if unrestricted or Section F active)
+    if mod_secs is None or 'F' in mod_secs:
+        c_hair = primary_cfg.copy()
+        hair_alts = {
+            'Curly': 'Wavy',
+            'Bald': 'Short',
+            'Long': 'Wavy',
+            'Short': 'Straight',
+            'Straight': 'Short',
+            'Wavy': 'Curly',
+            'Keep Original': 'Short'
+        }
+        alt_hair = hair_alts.get(user_hair, 'Short')
+        c_hair['hair_style'] = alt_hair
+        candidate_pool.append((c_hair, "HAIRSTYLE ALTERNATIVE", f"{alt_hair} hairstyle, {c_hair['facial_hair']}, {format_age_label(c_hair['age_delta'], cur_age)}"))
 
-    configs = [
-        (cfg1, label1, desc1, True),
-        (cfg2, label2, desc2, False),
-        (cfg3, label3, desc3, False),
-        (cfg4, label4, desc4, False),
-        (cfg5, label5, desc5, False)
-    ]
+    # Candidate D: Eyewear / Feature Disguise (only if unrestricted or Section H active)
+    if mod_secs is None or 'H' in mod_secs:
+        c_glass = primary_cfg.copy()
+        alt_glasses = 'without_glasses' if user_glasses != 'without_glasses' else 'Dark Acetate Glasses'
+        c_glass['glasses'] = alt_glasses
+        c_glass['spectacles'] = alt_glasses
+        candidate_pool.append((c_glass, "EYEWEAR / DISGUISE VARIANT", f"{'Without glasses' if alt_glasses == 'without_glasses' else alt_glasses}, {c_glass['hair_style']} hair, {c_glass['facial_hair']}"))
+
+    # Candidate E: Facial Structure / Nasal / Lip / Brow / Complexion subtle variants within active sections
+    active_alt_idx = 0
+    while len(candidate_pool) < max(0, target_count - 1):
+        c_extra = primary_cfg.copy()
+        active_alt_idx += 1
+        if mod_secs is None or 'A' in mod_secs:
+            c_extra['age_delta'] = -10 if active_alt_idx % 2 == 1 else 10
+            c_extra['target_age'] = max(10, min(90, cur_age + c_extra['age_delta']))
+            lbl_e = "AGE APPEARANCE COMPARE"
+        elif 'F' in mod_secs:
+            alt_cols = ['Dark Brown', 'Grey / White', 'Salt & Pepper', 'Jet Black']
+            c_extra['hair_color'] = alt_cols[active_alt_idx % len(alt_cols)]
+            lbl_e = f"HAIR PIGMENT ({c_extra['hair_color'].upper()})"
+        elif 'G' in mod_secs:
+            alt_fhs = ['Clean Shaven', 'Light Stubble', 'Heavy Stubble', 'Full Beard']
+            c_extra['facial_hair'] = alt_fhs[active_alt_idx % len(alt_fhs)]
+            lbl_e = f"GROOMING ({c_extra['facial_hair'].upper()})"
+        elif 'C' in mod_secs:
+            alt_eyes = ['Dark Brown', 'Blue', 'Green', 'Light Brown / Hazel']
+            c_extra['eye_color'] = alt_eyes[active_alt_idx % len(alt_eyes)]
+            lbl_e = f"OCULAR VARIANT ({c_extra['eye_color'].upper()})"
+        elif 'B' in mod_secs:
+            alt_jaws = ['Soft / Rounded', 'Defined / Angular', 'Narrow / Tapered', 'Wide / Strong']
+            c_extra['jawline'] = alt_jaws[active_alt_idx % len(alt_jaws)]
+            lbl_e = "CRANIAL CONTOUR COMPARE"
+        elif 'D' in mod_secs:
+            alt_noses = ['Straight', 'Narrow', 'Wide', 'Button / Upturned']
+            c_extra['nose_shape'] = alt_noses[active_alt_idx % len(alt_noses)]
+            lbl_e = "NASAL MORPH COMPARE"
+        elif 'E' in mod_secs:
+            alt_lips = ['Thin', 'Medium', 'Full / Thick']
+            c_extra['lip_thickness'] = alt_lips[active_alt_idx % len(alt_lips)]
+            lbl_e = "ORAL MORPH COMPARE"
+        else:
+            alt_glasses_cycle = ['Thin Wireframe Glasses', 'Dark Acetate Glasses', 'Sunglasses / Tinted', 'without_glasses']
+            g_pick = alt_glasses_cycle[active_alt_idx % len(alt_glasses_cycle)]
+            c_extra['glasses'] = g_pick
+            c_extra['spectacles'] = g_pick
+            lbl_e = "ADDITIONAL DISGUISE COMPARE"
+        desc_e = f"Variant #{active_alt_idx + 1}: {c_extra['hair_style']} hair, {c_extra['facial_hair']}, {format_age_label(c_extra['age_delta'], cur_age)}"
+        candidate_pool.append((c_extra, lbl_e, desc_e))
+
+    configs = [(cfg1, label1, desc1, True)]
+    for c_cand, l_cand, d_cand in candidate_pool[:target_count - 1]:
+        configs.append((c_cand, l_cand, d_cand, False))
 
     variations = []
     generated_imgs = []
@@ -2288,19 +3305,29 @@ def generate_face_variations(
 
     base_fname = os.path.basename(base_face_path) if isinstance(base_face_path, str) else "input_face.png"
 
+    is_valid, metrics, _ = validate_variation_quality(base_bgr, primary_img, primary_cfg, min_mae=0.6)
+    rel_dir = os.path.basename(output_dir)
+
     primary_entry = {
         'variation_id': f"primary_{uid}",
         'variation_number': 1,
         'is_primary': True,
         'filename': primary_filename,
-        'label': 'PRIMARY APPEARANCE VARIATION',
+        'filepath': primary_filepath,
+        'file_path': primary_filepath,
+        'label': 'PRIMARY SELECTED VARIATION',
+        'description': f"{primary_cfg['hair_style']} hair, {primary_cfg['facial_hair']}, {format_age_label(primary_cfg['age_delta'], primary_cfg['current_age'])}, {primary_cfg.get('spectacles') if primary_cfg['glasses'] != 'without_glasses' else 'Without glasses'}",
         'hair': primary_cfg['hair_style'],
         'facial_hair': primary_cfg['facial_hair'],
         'current_age': primary_cfg['current_age'],
         'target_age': primary_cfg['target_age'],
         'age_delta': primary_cfg['age_delta'],
         'age': format_age_label(primary_cfg['age_delta'], primary_cfg['current_age']),
+        'glasses': primary_cfg.get('spectacles') if primary_cfg['glasses'] != 'without_glasses' else 'Without glasses',
         'headwear': primary_cfg['headwear'],
+        'metrics': metrics,
+        'is_validated': is_valid,
+        'url': f"/static/generated_variations/{rel_dir}/{primary_filename}",
         'summary': f"{primary_cfg['hair_style']} Hair, {primary_cfg['facial_hair']}, {format_age_label(primary_cfg['age_delta'], primary_cfg['current_age'])}, {primary_cfg['headwear']}"
     }
 

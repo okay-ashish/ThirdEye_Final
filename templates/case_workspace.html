@@ -116,7 +116,7 @@
                 <div class="row g-4">
                     <!-- Stage A.1: Composite Sketch -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid {% if has_sketch %}var(--accent-secondary){% else %}var(--border-glass-subtle){% endif %}; border-radius: var(--border-radius-md);">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid {% if has_sketch %}var(--accent-secondary){% else %}var(--border-glass-subtle){% endif %}; border-radius: var(--border-radius-md);">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge {% if has_sketch %}bg-success{% else %}bg-primary{% endif %}" style="font-size: 0.72rem;">Stage 1</span>
                                 {% if has_sketch %}<span class="text-success small fw-bold"><i class="fa-solid fa-check me-1"></i>Completed</span>{% endif %}
@@ -133,7 +133,7 @@
 
                     <!-- Stage A.2: Sketch-to-Face Reconstruction -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid {% if has_reconstruction %}var(--accent-secondary){% elif has_sketch %}var(--border-glass){% else %}rgba(255,255,255,0.05){% endif %}; border-radius: var(--border-radius-md); {% if not has_sketch %}opacity: 0.55;{% endif %}">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid {% if has_reconstruction %}var(--accent-secondary){% elif has_sketch %}var(--border-glass){% else %}var(--border-glass-subtle){% endif %}; border-radius: var(--border-radius-md); {% if not has_sketch %}opacity: 0.55;{% endif %}">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge {% if has_reconstruction %}bg-success{% elif has_sketch %}bg-info text-dark{% else %}bg-secondary{% endif %}" style="font-size: 0.72rem;">Stage 2</span>
                                 {% if has_reconstruction %}<span class="text-success small fw-bold"><i class="fa-solid fa-check me-1"></i>Completed</span>{% endif %}
@@ -142,7 +142,7 @@
                             <p class="small text-secondary mb-2" style="font-size: 0.8rem; line-height: 1.5;">
                                 AI CycleGAN synthesis from sketch.
                             </p>
-                            <div class="badge bg-dark text-warning p-1 mb-2 text-wrap text-start" style="font-size: 0.68rem; line-height: 1.3;">
+                            <div class="badge bg-warning text-dark p-1 mb-2 text-wrap text-start" style="font-size: 0.68rem; line-height: 1.3;">
                                 <i class="fa-solid fa-triangle-exclamation me-1"></i>Illustrative AI reconstruction; not actual photo.
                             </div>
                             {% if has_sketch %}
@@ -160,22 +160,19 @@
 
                     <!-- Stage A.3: Face Variations -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid {% if has_variation %}var(--accent-secondary){% elif has_reconstruction or has_sketch %}var(--border-glass){% else %}rgba(255,255,255,0.05){% endif %}; border-radius: var(--border-radius-md); {% if not (has_reconstruction or has_sketch) %}opacity: 0.55;{% endif %}">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid {% if has_variation %}var(--accent-secondary){% elif has_reconstruction or has_sketch %}var(--border-glass){% else %}var(--border-glass-subtle){% endif %}; border-radius: var(--border-radius-md); {% if not (has_reconstruction or has_sketch) %}opacity: 0.55;{% endif %}">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge {% if has_variation %}bg-success{% elif has_reconstruction or has_sketch %}bg-info text-dark{% else %}bg-secondary{% endif %}" style="font-size: 0.72rem;">Stage 3</span>
                                 {% if has_variation %}<span class="text-success small fw-bold"><i class="fa-solid fa-check me-1"></i>Generated</span>{% endif %}
                             </div>
                             <h6 class="fw-bold text-light mb-1"><i class="fa-solid fa-masks-theater me-2 text-info"></i>Appearance Variations</h6>
                             <p class="small text-secondary mb-3" style="font-size: 0.8rem; line-height: 1.5;">
-                                Demographic &amp; age-progression variations.
+                                Generate a single variation (hair, facial hair, eyewear, age).
                             </p>
                             {% if has_reconstruction or has_sketch %}
-                                <form method="POST" action="{{ url_for('case_variations', complaint_id=complaint.id) }}" class="m-0">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                    <button type="submit" class="btn btn-sm btn-outline-info w-100">
-                                        Generate Variations &rarr;
-                                    </button>
-                                </form>
+                                <a href="{{ url_for('case_variations', complaint_id=complaint.id) }}" class="btn btn-sm btn-outline-info w-100">
+                                    Open Appearance Variation &rarr;
+                                </a>
                             {% else %}
                                 <button type="button" class="btn btn-sm btn-secondary w-100" disabled>Requires Face</button>
                             {% endif %}
@@ -184,7 +181,7 @@
 
                     <!-- Stage A.4: Poster Draft & Distribution -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid {% if has_approved_poster %}var(--success){% elif has_poster %}var(--warning){% elif has_reconstruction or has_sketch %}var(--border-glass){% else %}rgba(255,255,255,0.05){% endif %}; border-radius: var(--border-radius-md); {% if not (has_reconstruction or has_sketch) %}opacity: 0.55;{% endif %}">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid {% if has_approved_poster %}var(--success){% elif has_poster %}var(--warning){% elif has_reconstruction or has_sketch %}var(--border-glass){% else %}var(--border-glass-subtle){% endif %}; border-radius: var(--border-radius-md); {% if not (has_reconstruction or has_sketch) %}opacity: 0.55;{% endif %}">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge {% if has_approved_poster %}bg-success{% elif has_poster %}bg-warning text-dark{% else %}bg-secondary{% endif %}" style="font-size: 0.72rem;">Stage 4</span>
                                 {% if has_approved_poster %}<span class="text-success small fw-bold"><i class="fa-solid fa-check me-1"></i>Approved Notice</span>{% endif %}
@@ -194,12 +191,9 @@
                                 A4 Public Notice Draft (Admin approval required).
                             </p>
                             {% if has_reconstruction or has_sketch %}
-                                <form method="POST" action="{{ url_for('case_poster', complaint_id=complaint.id) }}" class="m-0">
-                                    <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                    <button type="submit" class="btn btn-sm btn-outline-info w-100">
-                                        Design Case Poster &rarr;
-                                    </button>
-                                </form>
+                                <a href="{{ url_for('case_poster', complaint_id=complaint.id) }}" class="btn btn-sm btn-outline-info w-100">
+                                    Design Case Poster &rarr;
+                                </a>
                             {% else %}
                                 <button type="button" class="btn btn-sm btn-secondary w-100" disabled>Requires Image</button>
                             {% endif %}
@@ -212,7 +206,7 @@
                 <div class="row g-4">
                     <!-- Stage B.1: Authentic Photo Preserved -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid var(--accent-secondary); border-radius: var(--border-radius-md);">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid var(--accent-secondary); border-radius: var(--border-radius-md);">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge bg-success" style="font-size: 0.72rem;">Stage 1</span>
                                 <span class="text-success small fw-bold"><i class="fa-solid fa-check me-1"></i>Authentic Photo</span>
@@ -221,7 +215,7 @@
                             <p class="small text-secondary mb-2" style="font-size: 0.8rem; line-height: 1.5;">
                                 Authentic suspect reference preserved in evidence.
                             </p>
-                            <div class="badge bg-dark text-info p-1 mb-2 text-wrap text-start" style="font-size: 0.68rem; line-height: 1.3;">
+                            <div class="badge bg-info text-dark p-1 mb-2 text-wrap text-start" style="font-size: 0.68rem; line-height: 1.3;">
                                 <i class="fa-solid fa-circle-info me-1"></i>Sketch &amp; Reconstruction bypassed.
                             </div>
                             <span class="btn btn-sm btn-outline-success w-100 disabled">Ground Truth Verified</span>
@@ -230,36 +224,33 @@
 
                     <!-- Stage B.2: Face Variations from Photo -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid var(--border-glass); border-radius: var(--border-radius-md);">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass); border-radius: var(--border-radius-md);">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge bg-info text-dark" style="font-size: 0.72rem;">Stage 2</span>
                                 {% if has_variation %}<span class="text-success small fw-bold"><i class="fa-solid fa-check me-1"></i>Generated</span>{% endif %}
                             </div>
                             <h6 class="fw-bold text-light mb-1"><i class="fa-solid fa-masks-theater me-2 text-info"></i>Appearance Variations</h6>
                             <p class="small text-secondary mb-3" style="font-size: 0.8rem; line-height: 1.5;">
-                                Age &amp; disguise variations from authentic photo.
+                                Simple appearance variation from authentic photo.
                             </p>
-                            <form method="POST" action="{{ url_for('case_variations', complaint_id=complaint.id) }}" class="m-0">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                <button type="submit" class="btn btn-sm btn-outline-info w-100">
-                                    Explore Variations &rarr;
-                                </button>
-                            </form>
+                            <a href="{{ url_for('case_variations', complaint_id=complaint.id) }}" class="btn btn-sm btn-outline-info w-100">
+                                Open Appearance Variation &rarr;
+                            </a>
                         </div>
                     </div>
 
                     <!-- Stage B.3: Controlled Face Recognition -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid var(--border-glass); border-radius: var(--border-radius-md);">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass); border-radius: var(--border-radius-md);">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge bg-info text-dark" style="font-size: 0.72rem;">Stage 3</span>
-                                <span class="badge bg-dark text-info" style="font-size: 0.68rem;">Controlled</span>
+                                <span class="badge bg-info text-dark" style="font-size: 0.68rem;">Controlled</span>
                             </div>
                             <h6 class="fw-bold text-light mb-1"><i class="fa-solid fa-fingerprint me-2 text-info"></i>Biometric Recognition</h6>
                             <p class="small text-secondary mb-2" style="font-size: 0.8rem; line-height: 1.5;">
                                 1:N match against enrolled database.
                             </p>
-                            <div class="badge bg-dark text-info p-1 mb-2 text-wrap text-start" style="font-size: 0.68rem; line-height: 1.3;">
+                            <div class="badge bg-warning text-dark p-1 mb-2 text-wrap text-start" style="font-size: 0.68rem; line-height: 1.3;">
                                 <i class="fa-solid fa-lock me-1"></i>Strictly on authentic photograph only.
                             </div>
                             <a href="{{ url_for('case_recognition', complaint_id=complaint.id) }}" class="btn btn-sm btn-outline-info w-100">
@@ -270,7 +261,7 @@
 
                     <!-- Stage B.4: Case Poster Creation -->
                     <div class="col-md-6 col-lg-3">
-                        <div class="workflow-stage-card p-3 h-100" style="background: rgba(15, 20, 25, 0.6); border: 1px solid {% if has_approved_poster %}var(--success){% elif has_poster %}var(--warning){% else %}var(--border-glass){% endif %}; border-radius: var(--border-radius-md);">
+                        <div class="workflow-stage-card p-3 h-100" style="background: var(--bg-card-subtle); border: 1px solid {% if has_approved_poster %}var(--success){% elif has_poster %}var(--warning){% else %}var(--border-glass){% endif %}; border-radius: var(--border-radius-md);">
                             <div class="d-flex justify-content-between align-items-center mb-2">
                                 <span class="badge {% if has_approved_poster %}bg-success{% elif has_poster %}bg-warning text-dark{% else %}bg-secondary{% endif %}" style="font-size: 0.72rem;">Stage 4</span>
                                 {% if has_approved_poster %}<span class="text-success small fw-bold"><i class="fa-solid fa-check me-1"></i>Approved Notice</span>{% endif %}
@@ -279,12 +270,9 @@
                             <p class="small text-secondary mb-3" style="font-size: 0.8rem; line-height: 1.5;">
                                 A4 Bulletin with authentic photo &amp; case details.
                             </p>
-                            <form method="POST" action="{{ url_for('case_poster', complaint_id=complaint.id) }}" class="m-0">
-                                <input type="hidden" name="csrf_token" value="{{ csrf_token() }}"/>
-                                <button type="submit" class="btn btn-sm btn-outline-info w-100">
-                                    Design Case Poster &rarr;
-                                </button>
-                            </form>
+                            <a href="{{ url_for('case_poster', complaint_id=complaint.id) }}" class="btn btn-sm btn-outline-info w-100">
+                                Design Case Poster &rarr;
+                            </a>
                         </div>
                     </div>
                 </div>
@@ -309,12 +297,12 @@
             <div class="row g-3">
                 {% for ev in evidence_list %}
                 <div class="col-md-6 col-lg-4">
-                    <div class="p-3" style="background: rgba(15, 20, 25, 0.5); border: 1px solid var(--border-glass-subtle); border-radius: var(--border-radius-md); height: 100%;">
+                    <div class="p-3" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle); border-radius: var(--border-radius-md); height: 100%;">
                         <div class="d-flex align-items-start justify-content-between mb-2">
                             <span class="badge {% if ev.source_kind == 'uploaded' %}bg-primary{% else %}bg-info text-dark{% endif %}" style="font-size: 0.7rem;">
                                 {{ ev.source_kind|upper }}
                             </span>
-                            <span class="badge bg-dark text-secondary" style="font-size: 0.68rem;">
+                            <span class="badge bg-secondary" style="font-size: 0.68rem;">
                                 {{ ev.evidence_type }}
                             </span>
                         </div>
@@ -325,11 +313,11 @@
 
                         <!-- Disclaimers on derived items -->
                         {% if ev.evidence_type == 'reconstructed_face' %}
-                            <div class="badge bg-dark text-warning p-1 mb-2 text-wrap text-start" style="font-size: 0.66rem; line-height: 1.2;">
+                            <div class="badge bg-warning text-dark p-1 mb-2 text-wrap text-start" style="font-size: 0.66rem; line-height: 1.2;">
                                 <i class="fa-solid fa-triangle-exclamation me-1"></i>AI-Generated Reconstruction (CycleGAN)
                             </div>
                         {% elif ev.evidence_type == 'variation' %}
-                            <div class="badge bg-dark text-info p-1 mb-2 text-wrap text-start" style="font-size: 0.66rem; line-height: 1.2;">
+                            <div class="badge bg-info text-dark p-1 mb-2 text-wrap text-start" style="font-size: 0.66rem; line-height: 1.2;">
                                 <i class="fa-solid fa-triangle-exclamation me-1"></i>Algorithmic Appearance Variation
                             </div>
                         {% elif ev.evidence_type == 'poster' %}
@@ -376,7 +364,7 @@
         {% if timeline_entries %}
             <div class="timeline-stream d-flex flex-column gap-3">
                 {% for entry in timeline_entries %}
-                <div class="p-3" style="background: rgba(15, 20, 25, 0.5); border-left: 3px solid var(--accent-secondary); border-radius: 0 var(--border-radius-sm) var(--border-radius-sm) 0;">
+                <div class="p-3" style="background: var(--bg-card-subtle); border-left: 3px solid var(--accent-secondary); border-radius: 0 var(--border-radius-sm) var(--border-radius-sm) 0;">
                     <div class="d-flex justify-content-between align-items-center mb-1">
                         <span class="fw-bold text-light small text-uppercase" style="letter-spacing: 0.5px;">{{ entry.event_type|replace('_', ' ') }}</span>
                         <span class="small text-muted" style="font-size: 0.75rem;">{{ entry.created_at.strftime('%d %b %Y, %H:%M') }}</span>

@@ -206,19 +206,19 @@ class Phase6SecurityReliabilityTestCase(unittest.TestCase):
             mock_recon.assert_not_called()
         self.assertEqual(case_a.evidence.count(), ev_count_initial)
 
-        # 2. GET /cases/<id>/variations must NOT generate variations
+        # 2. GET /cases/<id>/variations renders physical description form ONLY; must NOT generate variations
         with patch('app.generate_face_variations') as mock_var:
             resp = self.client.get(f'/cases/{case_a.id}/variations', follow_redirects=False)
-            self.assertEqual(resp.status_code, 302)
-            self.assertIn(f'/cases/{case_a.id}/workspace', resp.headers['Location'])
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b'Face Appearance Variations Studio', resp.data)
             mock_var.assert_not_called()
         self.assertEqual(case_a.evidence.count(), ev_count_initial)
 
-        # 3. GET /cases/<id>/poster must NOT generate poster PDF
+        # 3. GET /cases/<id>/poster renders Poster Details Form ONLY; must NOT generate poster PDF
         with patch('app.generate_poster_pdf') as mock_poster:
             resp = self.client.get(f'/cases/{case_a.id}/poster', follow_redirects=False)
-            self.assertEqual(resp.status_code, 302)
-            self.assertIn(f'/cases/{case_a.id}/workspace', resp.headers['Location'])
+            self.assertEqual(resp.status_code, 200)
+            self.assertIn(b'Stage 4: Forensic Poster Studio', resp.data)
             mock_poster.assert_not_called()
         self.assertEqual(case_a.evidence.count(), ev_count_initial)
 

@@ -122,6 +122,7 @@ class Complaint(db.Model):
     suspect_mask_description = db.Column(db.Text, nullable=True)
     suspect_identifying_marks = db.Column(db.Text, nullable=True)
     suspect_additional_details = db.Column(db.Text, nullable=True)
+    suspect_physical_profile = db.Column(db.Text, nullable=True)  # JSON Sections A-H physical profile
 
     # Facial reference type (Step 4 selection: none, photo_normal)
     facial_reference_type = db.Column(db.String(50), nullable=False, default='none')

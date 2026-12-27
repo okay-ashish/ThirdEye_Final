@@ -587,30 +587,60 @@ html[data-theme="light"] #btnUseCurrentLocation:hover {
     position: relative;
 }
 
-.ref-option-card:hover {
-    border-color: var(--border-glass);
-    background: rgba(30, 39, 46, 0.9);
-}
-
-.ref-option-card.selected {
-    border-color: var(--accent-secondary);
-    background: var(--gradient-subtle);
-    box-shadow: 0 4px 18px rgba(0, 206, 201, 0.15);
-}
-
-.ref-radio-input {
-    margin-right: 10px;
-}
-
-/* Evidence Upload Dropzone */
 .dropzone-box {
     border: 2px dashed var(--border-glass);
     border-radius: var(--border-radius-md);
     padding: 2rem 1.5rem;
     text-align: center;
-    background: rgba(15, 20, 25, 0.6);
+    background: var(--bg-card-subtle, rgba(15, 20, 25, 0.6));
     cursor: pointer;
     transition: all 0.25s ease;
+}
+
+.ref-option-card:hover {
+    border-color: var(--border-glass);
+    background: var(--bg-surface-hover, rgba(30, 39, 46, 0.9));
+}
+
+html[data-resolved-theme="light"] .review-section-header,
+html[data-theme="light"] .review-section-header {
+    border-bottom: 1px solid var(--border-glass-subtle) !important;
+}
+
+html[data-resolved-theme="light"] .dropzone-box,
+html[data-theme="light"] .dropzone-box {
+    background: #F8FAFC !important;
+    border-color: #93C5FD !important;
+}
+
+html[data-resolved-theme="light"] .ref-option-card,
+html[data-theme="light"] .ref-option-card {
+    background: #F8FAFC !important;
+    border-color: #CBD5E1 !important;
+}
+
+html[data-resolved-theme="light"] .ref-option-card:hover,
+html[data-theme="light"] .ref-option-card:hover {
+    background: #EFF6FF !important;
+    border-color: #60A5FA !important;
+}
+
+html[data-resolved-theme="light"] .ref-option-card.selected,
+html[data-theme="light"] .ref-option-card.selected {
+    background: #EFF6FF !important;
+    border-color: #1677FF !important;
+}
+
+html[data-resolved-theme="light"] .evidence-item-card,
+html[data-theme="light"] .evidence-item-card {
+    background: #F8FAFC !important;
+    border-color: #CBD5E1 !important;
+}
+
+html[data-resolved-theme="light"] .review-section,
+html[data-theme="light"] .review-section {
+    background: #F8FAFC !important;
+    border-color: #CBD5E1 !important;
 }
 
 .dropzone-box:hover, .dropzone-box.dragover {
@@ -1075,10 +1105,10 @@ html[data-theme="light"] #btnUseCurrentLocation:hover {
             <div class="panel-card">
                 <div class="panel-section-title">
                     <i class="fa-solid fa-user-secret me-2 text-info"></i>
-                    <span>Step 3: Suspect Characteristics & Physical Profile</span>
+                    <span>Step 3: Suspect Description (Optional)</span>
                 </div>
                 <div class="panel-section-desc">
-                    Enter any observed characteristics. All fields are optional — select unknown or leave blank if unobserved.
+                    Enter concise observed suspect characteristics. Leave any unknown field blank.
                 </div>
 
                 <div class="alert alert-info py-2 px-3 small mb-4" style="background: rgba(9, 132, 227, 0.12); border-color: rgba(9, 132, 227, 0.3);">
@@ -1481,36 +1511,36 @@ html[data-theme="light"] #btnUseCurrentLocation:hover {
     <!-- Modal for Explicit Confirmation Before Uploading Audio Note -->
     <div class="modal fade" id="confirmAttachAudioModal" tabindex="-1" aria-labelledby="confirmAttachAudioModalLabel" aria-hidden="true">
         <div class="modal-dialog modal-dialog-centered">
-            <div class="modal-content glass-card" style="border: 1px solid var(--border-glass); background: var(--bg-surface-strong);">
-                <div class="modal-header" style="border-bottom: 1px solid var(--border-glass-subtle);">
-                    <h5 class="modal-title fw-bold text-light" id="confirmAttachAudioModalLabel" style="font-size: 1.05rem;">
+            <div class="modal-content modal-glass-content">
+                <div class="modal-glass-header d-flex justify-content-between align-items-center">
+                    <h5 class="modal-glass-title" id="confirmAttachAudioModalLabel" style="font-size: 1.05rem;">
                         <i class="fa-solid fa-file-audio me-2 text-info"></i>Attach Audio Note to Evidence
                     </h5>
-                    <button type="button" class="btn-close btn-close-white" data-bs-dismiss="modal" aria-label="Close"></button>
+                    <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
                 </div>
                 <div class="modal-body py-3">
-                    <p class="text-light small mb-2">
+                    <p class="small mb-2" style="color: var(--text-primary);">
                         Are you sure you want to attach this recorded audio note to complaint <strong>{{ complaint.complaint_number }}</strong>?
                     </p>
-                    <div class="p-2 mb-2 rounded small" style="background: rgba(0,0,0,0.25); border: 1px solid var(--border-glass-subtle);">
+                    <div class="p-2 mb-2 rounded small" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle);">
                         <div class="d-flex justify-content-between text-secondary mb-1">
                             <span>Classification:</span>
                             <span class="text-info fw-semibold">Private Case Evidence</span>
                         </div>
                         <div class="d-flex justify-content-between text-secondary mb-1">
                             <span>Format:</span>
-                            <span class="text-light" id="modalAudioFormat">audio/webm</span>
+                            <span class="text-bright" id="modalAudioFormat">audio/webm</span>
                         </div>
                         <div class="d-flex justify-content-between text-secondary">
                             <span>Duration &amp; Size:</span>
-                            <span class="text-light" id="modalAudioDuration">00:00</span>
+                            <span class="text-bright" id="modalAudioDuration">00:00</span>
                         </div>
                     </div>
                     <p class="text-muted small mb-0" style="font-size: 0.75rem;">
                         This recording will be stored in your private case directory with cryptographic integrity verification. It is accessible only to you and authorized investigators.
                     </p>
                 </div>
-                <div class="modal-footer" style="border-top: 1px solid var(--border-glass-subtle);">
+                <div class="modal-glass-footer d-flex justify-content-end gap-2">
                     <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">Cancel</button>
                     <button type="button" class="btn btn-sm btn-success" id="confirmUploadAudioBtn" onclick="executeUploadRecordedAudio()">
                         <i class="fa-solid fa-check me-1"></i> Confirm &amp; Attach

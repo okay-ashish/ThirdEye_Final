@@ -30,6 +30,135 @@ document.addEventListener('DOMContentLoaded', function () {
     let isGuideVisible = false;
     let isSnapEnabled = true;
 
+    // Responsive Canvas Scaling + User Zoom + History State
+    const BASE_WIDTH = 700;
+    const BASE_HEIGHT = 520;
+    let userZoom = 1.0;
+    const undoStack = [];
+    const redoStack = [];
+    let isRestoringHistory = false;
+
+    const undoBtn = document.getElementById('undoBtn');
+    const redoBtn = document.getElementById('redoBtn');
+    const zoomInBtn = document.getElementById('zoomInBtn');
+    const zoomOutBtn = document.getElementById('zoomOutBtn');
+    const zoomResetBtn = document.getElementById('zoomResetBtn');
+    const zoomDisplay = document.getElementById('zoomLevelDisplay');
+
+    function updateHistoryButtons() {
+        if (undoBtn) undoBtn.disabled = undoStack.length <= 1;
+        if (redoBtn) redoBtn.disabled = redoStack.length === 0;
+    }
+
+    function snapshotState() {
+        if (isRestoringHistory) return;
+        const json = canvas.toJSON(['category', 'originX', 'originY', 'excludeFromExport']);
+        json.objects = (json.objects || []).filter(o => !o.excludeFromExport);
+        const serialized = JSON.stringify(json);
+        if (undoStack.length > 0 && undoStack[undoStack.length - 1] === serialized) return;
+        undoStack.push(serialized);
+        if (undoStack.length > 40) undoStack.shift();
+        redoStack.length = 0;
+        updateHistoryButtons();
+    }
+
+    function restoreSerializedState(serialized) {
+        isRestoringHistory = true;
+        centerGuideLine = null;
+        canvas.loadFromJSON(serialized, function () {
+            canvas.backgroundColor = '#ffffff';
+            if (isGuideVisible) {
+                createOrUpdateGuide();
+            } else {
+                canvas.renderAll();
+            }
+            updateLayerControls();
+            isRestoringHistory = false;
+            updateHistoryButtons();
+        });
+    }
+
+    function fitCanvasViewport() {
+        const wrapper = document.querySelector('.canvas-viewport-wrapper');
+        if (!wrapper) return;
+        const availW = Math.max(240, wrapper.clientWidth - 12);
+        const targetW = Math.min(BASE_WIDTH, availW);
+        const targetH = Math.round(targetW * (BASE_HEIGHT / BASE_WIDTH));
+        canvas.setDimensions({ width: targetW + 'px', height: targetH + 'px' }, { cssOnly: true });
+        canvas.calcOffset();
+    }
+
+    function applyUserZoom(nextZoom) {
+        userZoom = Math.min(1.6, Math.max(0.7, Math.round(nextZoom * 10) / 10));
+        canvas.zoomToPoint(new fabric.Point(BASE_WIDTH / 2, BASE_HEIGHT / 2), userZoom);
+        if (zoomDisplay) zoomDisplay.textContent = Math.round(userZoom * 100) + '%';
+        canvas.renderAll();
+        canvas.calcOffset();
+    }
+
+    // Initial blank snapshot + responsive setup
+    snapshotState();
+    fitCanvasViewport();
+    window.addEventListener('resize', fitCanvasViewport);
+
+    const toggleSidebarDesktopBtn = document.getElementById('toggleSidebarDesktopBtn');
+    const toggleSidebarLabel = document.getElementById('toggleSidebarLabel');
+    const appWrapper = document.querySelector('.app-wrapper');
+    toggleSidebarDesktopBtn?.addEventListener('click', function () {
+        if (window.ThirdEyeSidebar && typeof window.ThirdEyeSidebar.toggle === 'function') {
+            window.ThirdEyeSidebar.toggle();
+        } else if (appWrapper) {
+            const collapsed = appWrapper.classList.toggle('sidebar-collapsed');
+            if (toggleSidebarLabel) {
+                toggleSidebarLabel.textContent = collapsed ? 'Show Suspect Panel' : 'Hide Suspect Panel';
+            }
+            setTimeout(fitCanvasViewport, 280);
+        }
+    });
+    window.addEventListener('thirdeye:sidebar-toggle', function () {
+        setTimeout(fitCanvasViewport, 280);
+    });
+
+    canvas.on('object:added', function (e) {
+        if (e && e.target && e.target.excludeFromExport) return;
+        snapshotState();
+    });
+    canvas.on('object:modified', snapshotState);
+    canvas.on('object:removed', function (e) {
+        if (e && e.target && e.target.excludeFromExport) return;
+        snapshotState();
+    });
+
+    undoBtn?.addEventListener('click', function () {
+        if (undoStack.length <= 1) return;
+        const current = undoStack.pop();
+        redoStack.push(current);
+        restoreSerializedState(undoStack[undoStack.length - 1]);
+    });
+
+    redoBtn?.addEventListener('click', function () {
+        if (redoStack.length === 0) return;
+        const next = redoStack.pop();
+        undoStack.push(next);
+        restoreSerializedState(next);
+    });
+
+    zoomInBtn?.addEventListener('click', function () { applyUserZoom(userZoom + 0.1); });
+    zoomOutBtn?.addEventListener('click', function () { applyUserZoom(userZoom - 0.1); });
+    zoomResetBtn?.addEventListener('click', function () { applyUserZoom(1.0); });
+
+    window.addEventListener('keydown', function (e) {
+        if ((e.ctrlKey || e.metaKey) && document.activeElement.tagName !== 'INPUT' && document.activeElement.tagName !== 'TEXTAREA') {
+            if (e.key.toLowerCase() === 'z' && !e.shiftKey) {
+                e.preventDefault();
+                undoBtn?.click();
+            } else if (e.key.toLowerCase() === 'y' || (e.key.toLowerCase() === 'z' && e.shiftKey)) {
+                e.preventDefault();
+                redoBtn?.click();
+            }
+        }
+    });
+
     // Category display metadata
     const categoryMeta = {
         'head': { title: 'Head Shapes', icon: '👤', defaultTop: 70, defaultScale: 0.72, layer: 'bottom' },
@@ -320,7 +449,12 @@ document.addEventListener('DOMContentLoaded', function () {
             return;
         }
 
-        // Hide guide line for clean sketch export
+        // Hide guide line & reset viewport zoom temporarily for crisp full-frame 700x520 PNG export
+        const prevZoom = canvas.getZoom();
+        const prevVpt = canvas.viewportTransform ? canvas.viewportTransform.slice() : null;
+        if (prevZoom !== 1.0) {
+            canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+        }
         if (centerGuideLine) centerGuideLine.set('visible', false);
         canvas.discardActiveObject();
         canvas.renderAll();
@@ -332,11 +466,14 @@ document.addEventListener('DOMContentLoaded', function () {
             multiplier: 1.0
         });
 
-        // Restore guide line visibility
+        // Restore viewport zoom & guide line visibility
+        if (prevVpt) {
+            canvas.setViewportTransform(prevVpt);
+        }
         if (centerGuideLine && isGuideVisible) {
             centerGuideLine.set('visible', true);
-            canvas.renderAll();
         }
+        canvas.renderAll();
 
         if (sketchDataInput && form) {
             sketchDataInput.value = dataURL;
@@ -348,16 +485,23 @@ document.addEventListener('DOMContentLoaded', function () {
 
     // --- 11. Download Clean Sketch PNG ---
     document.getElementById('downloadBtn')?.addEventListener('click', function () {
+        const prevVpt = canvas.viewportTransform ? canvas.viewportTransform.slice() : null;
+        if (canvas.getZoom() !== 1.0) {
+            canvas.setViewportTransform([1, 0, 0, 1, 0, 0]);
+        }
         if (centerGuideLine) centerGuideLine.set('visible', false);
         canvas.discardActiveObject();
         canvas.renderAll();
 
         const dataURL = canvas.toDataURL({ format: 'png', quality: 1.0 });
 
+        if (prevVpt) {
+            canvas.setViewportTransform(prevVpt);
+        }
         if (centerGuideLine && isGuideVisible) {
             centerGuideLine.set('visible', true);
-            canvas.renderAll();
         }
+        canvas.renderAll();
 
         const link = document.createElement('a');
         link.download = 'thirdeye_composite_sketch.png';

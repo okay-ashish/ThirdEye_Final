@@ -22,6 +22,7 @@ from services.complaint_service import (
     get_complaint_for_user,
     get_complaint_storage_dir,
     get_case_storage_root,
+    extract_physical_profile,
     ComplaintValidationError
 )
 from services.workflow_service import (
@@ -438,8 +439,8 @@ def logout():
     flash('You have been logged out.', 'info')
     return redirect(url_for('home'))
 
-@app.route('/admin/dashboard')
 @app.route('/admin/cases')
+@app.route('/admin/dashboard')
 @admin_required
 def admin_dashboard():
     stats = get_admin_dashboard_stats()
@@ -767,7 +768,7 @@ def case_sketch(complaint_id):
             cat_files = sorted(os.listdir(cat_path), key=lambda x: (not x.split('.')[0].isdigit(), int(x.split('.')[0]) if x.split('.')[0].isdigit() else 999, x))
             parts[category] = [f"{category}/{f}" for f in cat_files]
 
-    return render_template('sketch.html', parts=parts, skin_tones=SKIN_TONE_PALETTE, complaint=complaint)
+    return render_template('sketch.html', parts=parts, skin_tones=SKIN_TONE_PALETTE, complaint=complaint, physical_profile=extract_physical_profile(complaint))
 
 
 @app.route('/api/cases/<int:complaint_id>/suspect-description', methods=['GET'])
@@ -784,12 +785,27 @@ def api_get_suspect_description(complaint_id):
     if not complaint:
         return jsonify({'success': False, 'error': 'Complaint not found.'}), 404
 
-    # Extract facial hair if specified in suspect_hair or notes
+    prof = extract_physical_profile(complaint)
+    raw_prof = {}
+    if getattr(complaint, 'suspect_physical_profile', None):
+        try:
+            raw_prof = json.loads(complaint.suspect_physical_profile) or {}
+        except Exception:
+            raw_prof = {}
+
+    # Extract facial hair from explicit profile if present, otherwise legacy suspect_hair free-text
     facial_hair = None
-    if complaint.suspect_hair:
+    if raw_prof.get('beard_style') or raw_prof.get('moustache_style'):
+        facial_hair = ', '.join([x for x in (raw_prof.get('beard_style'), raw_prof.get('moustache_style')) if x])
+    elif complaint.suspect_hair:
         lower_hair = complaint.suspect_hair.lower()
         if any(term in lower_hair for term in ['beard', 'mustach', 'goatee', 'stubble', 'shaven', 'sideburn']):
             facial_hair = complaint.suspect_hair
+    if not facial_hair and (prof.get('beard_style') or prof.get('moustache_style')):
+        facial_hair = ', '.join([x for x in (prof.get('beard_style'), prof.get('moustache_style')) if x])
+
+    nose_desc = ', '.join([x for x in (prof.get('nose_shape'), prof.get('nose_length'), prof.get('nose_width')) if x])
+    lips_desc = ', '.join([x for x in (prof.get('lip_shape'), prof.get('lip_thickness'), prof.get('mouth_width')) if x])
 
     return jsonify({
         'success': True,
@@ -798,21 +814,22 @@ def api_get_suspect_description(complaint_id):
         'title': complaint.title,
         'category': complaint.category,
         'status': complaint.status,
-        'suspect_gender': complaint.suspect_gender or 'Not provided',
-        'suspect_approx_age': complaint.suspect_approx_age or 'Not provided',
-        'suspect_height': complaint.suspect_height or 'Not provided',
-        'suspect_build': complaint.suspect_build or 'Not provided',
-        'suspect_complexion': complaint.suspect_complexion or 'Not provided',
+        'suspect_gender': complaint.suspect_gender or prof.get('gender') or 'Not provided',
+        'suspect_approx_age': complaint.suspect_approx_age or prof.get('approx_age') or 'Not provided',
+        'suspect_height': complaint.suspect_height or prof.get('height') or 'Not provided',
+        'suspect_build': complaint.suspect_build or prof.get('body_build') or 'Not provided',
+        'suspect_complexion': complaint.suspect_complexion or prof.get('complexion') or 'Not provided',
         'suspect_hair': complaint.suspect_hair or 'Not provided',
         'suspect_facial_hair': facial_hair or 'Not provided',
         'suspect_eyes': complaint.suspect_eyes or 'Not provided',
-        'suspect_nose': getattr(complaint, 'suspect_nose', None) or 'Not provided',
-        'suspect_lips': getattr(complaint, 'suspect_lips', None) or 'Not provided',
+        'suspect_nose': nose_desc or getattr(complaint, 'suspect_nose', None) or 'Not provided',
+        'suspect_lips': lips_desc or getattr(complaint, 'suspect_lips', None) or 'Not provided',
         'suspect_mask_description': complaint.suspect_mask_description or 'Not provided',
-        'suspect_identifying_marks': complaint.suspect_identifying_marks or 'Not provided',
+        'suspect_identifying_marks': complaint.suspect_identifying_marks or prof.get('identifying_marks') or 'Not provided',
         'suspect_clothing': complaint.suspect_clothing or 'Not provided',
         'suspect_accessories': complaint.suspect_accessories or 'Not provided',
-        'suspect_additional_details': complaint.suspect_additional_details or 'Not provided'
+        'suspect_additional_details': complaint.suspect_additional_details or prof.get('additional_physical_description') or 'Not provided',
+        'physical_profile': prof
     })
 
 
@@ -905,6 +922,72 @@ def case_reconstruct(complaint_id):
     return redirect(url_for('case_workspace', complaint_id=complaint.id))
 
 
+def _write_artifact_meta(abs_artifact_path, meta_dict):
+    """Stores sidecar JSON metadata beside generated case artifacts without touching schema."""
+    try:
+        with open(abs_artifact_path + '.meta.json', 'w', encoding='utf-8') as mf:
+            json.dump(meta_dict, mf, ensure_ascii=False, indent=2)
+    except Exception:
+        pass
+
+
+def _read_artifact_meta(abs_artifact_path):
+    try:
+        mp = abs_artifact_path + '.meta.json'
+        if os.path.isfile(mp):
+            with open(mp, 'r', encoding='utf-8') as mf:
+                return json.load(mf)
+    except Exception:
+        pass
+    return {}
+
+
+def _static_rel_url(abs_path):
+    static_root = os.path.abspath(app.static_folder or os.path.join(app.root_path, 'static'))
+    abs_target = os.path.abspath(abs_path)
+    try:
+        rel = os.path.relpath(abs_target, static_root).replace('\\', '/')
+        if not rel.startswith('..'):
+            return url_for('static', filename=rel)
+    except Exception:
+        pass
+    return ''
+
+
+def _get_variation_source_evidence(complaint, root):
+    source_ev = None
+    if complaint.facial_reference_type == 'photo_normal':
+        source_ev = complaint.evidence.filter_by(source_kind='uploaded', evidence_type='photo').order_by(ComplaintEvidence.created_at.desc()).first()
+    else:
+        source_ev = complaint.evidence.filter_by(source_kind='generated', evidence_type='reconstructed_face').order_by(ComplaintEvidence.created_at.desc()).first()
+        if not source_ev:
+            source_ev = complaint.evidence.filter_by(source_kind='generated', evidence_type='sketch').order_by(ComplaintEvidence.created_at.desc()).first()
+    if not source_ev:
+        return None, None
+    clean_rel = source_ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+    abs_src = os.path.abspath(os.path.join(root, clean_rel))
+    if not os.path.isfile(abs_src):
+        return source_ev, None
+    return source_ev, abs_src
+
+
+def _build_saved_variations_list(complaint, root):
+    items = []
+    rows = complaint.evidence.filter_by(source_kind='generated', evidence_type='variation').order_by(ComplaintEvidence.created_at.desc()).all()
+    for ev in rows:
+        clean_rel = ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+        abs_p = os.path.abspath(os.path.join(root, clean_rel))
+        meta = _read_artifact_meta(abs_p)
+        items.append({
+            'id': ev.id,
+            'original_filename': ev.original_filename or 'variation.png',
+            'summary': meta.get('summary') or ev.generation_method or 'Appearance Variation',
+            'modified_sections': meta.get('modified_sections', []),
+            'created_at_str': ev.created_at.strftime('%d %b %Y, %H:%M') if ev.created_at else '',
+        })
+    return items
+
+
 @app.route('/cases/<int:complaint_id>/variations', methods=['GET', 'POST'])
 @login_required
 def case_variations(complaint_id):
@@ -920,39 +1003,154 @@ def case_variations(complaint_id):
         flash(f"Stage policy violation: {msg}", 'danger')
         return redirect(url_for('case_workspace', complaint_id=complaint.id))
 
-    if request.method != 'POST':
-        flash('Appearance variation generation requires POST request from case workspace.', 'info')
-        return redirect(url_for('case_workspace', complaint_id=complaint.id))
-
     root = get_case_storage_root()
-    source_ev = None
-    if complaint.facial_reference_type == 'photo_normal':
-        source_ev = complaint.evidence.filter_by(source_kind='uploaded', evidence_type='photo').order_by(ComplaintEvidence.created_at.desc()).first()
-    else:
-        source_ev = complaint.evidence.filter_by(source_kind='generated', evidence_type='reconstructed_face').order_by(ComplaintEvidence.created_at.desc()).first()
-        if not source_ev:
-            source_ev = complaint.evidence.filter_by(source_kind='generated', evidence_type='sketch').order_by(ComplaintEvidence.created_at.desc()).first()
-
+    source_ev, abs_src_path = _get_variation_source_evidence(complaint, root)
     if not source_ev:
         flash('No source image available to generate variations.', 'danger')
         return redirect(url_for('case_workspace', complaint_id=complaint.id))
-
-    clean_rel = source_ev.storage_path.replace('case_storage/', '').replace('\\', '/')
-    abs_src_path = os.path.abspath(os.path.join(root, clean_rel))
-    if not os.path.isfile(abs_src_path):
+    if not abs_src_path:
         flash('Source image file missing from storage.', 'danger')
         return redirect(url_for('case_workspace', complaint_id=complaint.id))
 
+    physical_profile = extract_physical_profile(complaint)
+    source_url = url_for('view_complaint_evidence', complaint_id=complaint.id, evidence_id=source_ev.id)
     session_id = get_or_create_session_id()
-    temp_dir = get_session_dir('variations', session_id)
+    temp_dir = os.path.abspath(get_session_dir('variations', session_id))
+
+    default_options = {
+        'hair_style': 'Keep Original',
+        'facial_hair': 'Keep Original',
+        'spectacles': 'Keep Original',
+        'age_delta': '0',
+        'headwear': 'None',
+    }
+
+    if request.method == 'GET':
+        return render_template(
+            'case_variations.html',
+            complaint=complaint,
+            source_url=source_url,
+            generated_variation=None,
+            selected_options=default_options,
+            batch_id=None,
+            processing_time=None
+        )
+
+    action = (request.form.get('action') or 'generate').strip().lower()
+    saved_map = dict(session.get('saved_variation_map') or {})
+    batches_meta = dict(session.get('last_variation_batches') or {})
+
+    # Actions: save_and_use_poster / use_for_poster / save_variation
+    if action in ('save_and_use_poster', 'use_for_poster', 'save_variation'):
+        req_batch = (request.form.get('batch_id') or '').strip()
+        raw_fname = (request.form.get('selected_variation_filename') or '').strip()
+        safe_fname = os.path.basename(raw_fname)
+        var_summary = (request.form.get('variation_summary') or 'Illustrative Appearance Variation').strip()
+
+        if not safe_fname:
+            flash('No generated variation found to save. Please generate a variation first.', 'warning')
+            return redirect(url_for('case_variations', complaint_id=complaint.id))
+
+        candidate_path = os.path.abspath(os.path.join(temp_dir, safe_fname))
+        if not candidate_path.startswith(temp_dir + os.sep) or not os.path.isfile(candidate_path):
+            flash('Generated variation file is no longer in temporary session cache. Please generate again.', 'warning')
+            return redirect(url_for('case_variations', complaint_id=complaint.id))
+
+        map_key = f"{complaint.id}:{req_batch}:{safe_fname}"
+        saved_ev_id = saved_map.get(map_key)
+        existing_ev = ComplaintEvidence.query.filter_by(id=saved_ev_id, complaint_id=complaint.id).first() if saved_ev_id else None
+
+        if not existing_ev:
+            with open(candidate_path, 'rb') as vf:
+                var_bytes = vf.read()
+            batch_info = batches_meta.get(req_batch) or {}
+            saved_ev = save_case_artifact(
+                complaint_id=complaint.id,
+                actor_id=session['user_id'],
+                file_bytes=var_bytes,
+                filename=safe_fname,
+                evidence_type='variation',
+                generation_method='Single Appearance Variation (Computer-Generated Illustrative Composite)',
+                source_evidence_id=source_ev.id
+            )
+            clean_saved_rel = saved_ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+            abs_saved = os.path.abspath(os.path.join(root, clean_saved_rel))
+            _write_artifact_meta(abs_saved, {
+                'summary': var_summary,
+                'batch_id': req_batch,
+                'parameters': batch_info.get('custom_settings', {}),
+                'created_at': datetime.utcnow().isoformat()
+            })
+            saved_map[map_key] = saved_ev.id
+            session['saved_variation_map'] = saved_map
+            existing_ev = saved_ev
+
+        if action in ('save_and_use_poster', 'use_for_poster'):
+            flash('Generated appearance variation saved to case dossier and selected for poster generation.', 'success')
+            return redirect(url_for('case_poster', complaint_id=complaint.id, selected_ev_id=existing_ev.id))
+
+        flash('Generated appearance variation saved permanently to case dossier.', 'success')
+        batch_data = batches_meta.get(req_batch) or {}
+        return render_template(
+            'case_variations.html',
+            complaint=complaint,
+            source_url=source_url,
+            generated_variation=batch_data.get('variation'),
+            selected_options=batch_data.get('selected_options') or default_options,
+            batch_id=req_batch,
+            processing_time=batch_data.get('processing_time')
+        )
+
+    # Generate / Regenerate SINGLE variation action
+    hair_style = (request.form.get('hair_style') or 'Keep Original').strip()
+    facial_hair = (request.form.get('facial_hair') or 'Keep Original').strip()
+    spectacles = (request.form.get('spectacles') or request.form.get('glasses') or 'Keep Original').strip()
+    headwear = (request.form.get('headwear') or 'None').strip()
+    try:
+        age_delta = int(request.form.get('age_delta', 0) or 0)
+    except (ValueError, TypeError):
+        age_delta = 0
+
+    selected_options = {
+        'hair_style': hair_style,
+        'facial_hair': facial_hair,
+        'spectacles': spectacles,
+        'age_delta': str(age_delta),
+        'headwear': headwear,
+    }
+
+    has_modification = (
+        hair_style != 'Keep Original'
+        or facial_hair != 'Keep Original'
+        or spectacles not in ('Keep Original', 'Without glasses', 'without_glasses', '')
+        or age_delta != 0
+        or headwear not in ('None', 'Keep Original', '')
+    )
+
+    if not has_modification:
+        flash('Please select at least one appearance modification before generating a variation.', 'warning')
+        return render_template(
+            'case_variations.html',
+            complaint=complaint,
+            source_url=source_url,
+            generated_variation=None,
+            selected_options=selected_options,
+            batch_id=None,
+            processing_time=None
+        )
+
+    raw_cur_age = (physical_profile.get('approx_age') or str(complaint.suspect_approx_age or '30')).strip()
+    age_nums = [int(tok) for tok in raw_cur_age.replace('-', ' ').split() if tok.isdigit()]
+    cur_age_int = int(sum(age_nums) / len(age_nums)) if age_nums else 30
 
     custom_settings = {
-        'hair_style': request.form.get('hair_style', 'Short'),
-        'facial_hair': request.form.get('facial_hair', 'Light Stubble'),
-        'current_age': int(request.form.get('current_age', 30) or 30),
-        'age_delta': int(request.form.get('age_delta', 5) or 5),
-        'target_age': int(request.form.get('current_age', 30) or 30) + int(request.form.get('age_delta', 5) or 5),
-        'headwear': request.form.get('headwear', 'None')
+        'hair_style': hair_style,
+        'facial_hair': facial_hair,
+        'current_age': cur_age_int,
+        'age_delta': age_delta,
+        'headwear': headwear,
+        'spectacles': spectacles,
+        'glasses': spectacles,
     }
 
     try:
@@ -961,33 +1159,109 @@ def case_variations(complaint_id):
             output_dir=temp_dir,
             custom_settings=custom_settings,
             count=1,
-            include_suggestions=False
+            include_suggestions=False,
+            session_id=session_id
         )
-        pv = var_res.get('primary_variation')
-        if pv:
-            pv_path = os.path.join(temp_dir, os.path.basename(pv['filename']))
-            if os.path.isfile(pv_path):
-                with open(pv_path, 'rb') as vf:
-                    var_bytes = vf.read()
-                gen_method = 'Landmark Geometric Warping / Feature Synthesis'
-                save_case_artifact(
-                    complaint_id=complaint.id,
-                    actor_id=session['user_id'],
-                    file_bytes=var_bytes,
-                    filename='appearance_variation.png',
-                    evidence_type='variation',
-                    generation_method=gen_method,
-                    source_evidence_id=source_ev.id
-                )
-                flash('Appearance variation generated and registered to case dossier.', 'success')
-            else:
-                flash('Variation output file could not be read.', 'danger')
-        else:
-            flash('Variation generator did not produce an output image.', 'danger')
+        batch_id = var_res.get('batch_id')
+        variations = var_res.get('variations') or []
+        if not variations and var_res.get('primary_variation'):
+            variations = [var_res['primary_variation']]
+
+        primary_var = variations[0]
+        abs_f = os.path.join(temp_dir, os.path.basename(primary_var['filename']))
+        primary_var['url'] = _static_rel_url(abs_f) or primary_var.get('url', '')
+
+        chosen_badges = []
+        if hair_style != 'Keep Original':
+            chosen_badges.append(f"Hair: {hair_style}")
+        if facial_hair != 'Keep Original':
+            chosen_badges.append(f"Facial Hair: {facial_hair}")
+        if spectacles not in ('Keep Original', 'Without glasses', 'without_glasses', ''):
+            chosen_badges.append(f"Eyewear: {spectacles}")
+        if age_delta != 0:
+            chosen_badges.append(f"Age: {age_delta:+d} yrs")
+        if headwear not in ('None', 'Keep Original', ''):
+            chosen_badges.append(f"Headwear: {headwear}")
+        primary_var['chosen_badges'] = chosen_badges
+        primary_var['summary'] = ', '.join(chosen_badges) if chosen_badges else primary_var.get('summary', 'Appearance Variation')
+
+        batches_meta[batch_id] = {
+            'variation': primary_var,
+            'selected_options': selected_options,
+            'custom_settings': custom_settings,
+            'processing_time': var_res.get('processing_time')
+        }
+        if len(batches_meta) > 3:
+            for old_k in list(batches_meta.keys())[:-3]:
+                batches_meta.pop(old_k, None)
+        session['last_variation_batches'] = batches_meta
+
+        return render_template(
+            'case_variations.html',
+            complaint=complaint,
+            source_url=source_url,
+            generated_variation=primary_var,
+            selected_options=selected_options,
+            batch_id=batch_id,
+            processing_time=var_res.get('processing_time')
+        )
     except Exception as e:
         flash(f'Error generating variation: {e}', 'danger')
+        return render_template(
+            'case_variations.html',
+            complaint=complaint,
+            source_url=source_url,
+            generated_variation=None,
+            selected_options=selected_options,
+            batch_id=None,
+            processing_time=None
+        )
 
-    return redirect(url_for('case_workspace', complaint_id=complaint.id))
+
+@app.route('/cases/<int:complaint_id>/variations/download/<batch_id>/<filename>')
+@login_required
+def download_staged_variation(complaint_id, batch_id, filename):
+    try:
+        complaint = get_case_for_user(complaint_id, session['user_id'], session.get('role'))
+    except PermissionError:
+        abort(403)
+    if not complaint:
+        abort(404)
+
+    session_id = get_or_create_session_id()
+    temp_dir = os.path.abspath(get_session_dir('variations', session_id))
+    safe_name = os.path.basename(filename)
+    abs_path = os.path.abspath(os.path.join(temp_dir, safe_name))
+    if not abs_path.startswith(temp_dir + os.sep) or not os.path.isfile(abs_path):
+        abort(404)
+
+    from flask import send_file
+    return send_file(abs_path, mimetype='image/png', as_attachment=True, download_name=f"{complaint.complaint_number}_{safe_name}")
+
+
+@app.route('/cases/<int:complaint_id>/variations/evidence/<int:evidence_id>/download')
+@login_required
+def download_saved_variation(complaint_id, evidence_id):
+    try:
+        complaint = get_case_for_user(complaint_id, session['user_id'], session.get('role'))
+    except PermissionError:
+        abort(403)
+    if not complaint:
+        abort(404)
+
+    ev = ComplaintEvidence.query.filter_by(id=evidence_id, complaint_id=complaint.id, evidence_type='variation').first()
+    if not ev:
+        abort(404)
+
+    root = os.path.abspath(get_case_storage_root())
+    clean_rel = ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+    abs_path = os.path.abspath(os.path.join(root, clean_rel))
+    if not abs_path.startswith(root + os.sep) or not os.path.isfile(abs_path):
+        abort(404)
+
+    from flask import send_file
+    dl_name = os.path.basename(ev.original_filename or f"variation_{ev.id}.png")
+    return send_file(abs_path, mimetype='image/png', as_attachment=True, download_name=dl_name)
 
 
 @app.route('/cases/<int:complaint_id>/recognition', methods=['GET', 'POST'])
@@ -1106,6 +1380,135 @@ def case_recognition(complaint_id):
         )
 
 
+def _collect_poster_candidates(complaint, root):
+    candidates = []
+    if complaint.facial_reference_type == 'photo_normal':
+        rows = (
+            list(complaint.evidence.filter_by(source_kind='generated', evidence_type='variation').order_by(ComplaintEvidence.created_at.desc()).all())
+            + list(complaint.evidence.filter_by(source_kind='uploaded', evidence_type='photo').order_by(ComplaintEvidence.created_at.desc()).all())
+        )
+    else:
+        rows = (
+            list(complaint.evidence.filter_by(source_kind='generated', evidence_type='variation').order_by(ComplaintEvidence.created_at.desc()).all())
+            + list(complaint.evidence.filter_by(source_kind='generated', evidence_type='reconstructed_face').order_by(ComplaintEvidence.created_at.desc()).all())
+            + list(complaint.evidence.filter_by(source_kind='generated', evidence_type='sketch').order_by(ComplaintEvidence.created_at.desc()).all())
+        )
+    for ev in rows:
+        clean_rel = ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+        abs_p = os.path.abspath(os.path.join(root, clean_rel))
+        if not os.path.isfile(abs_p):
+            continue
+        meta = _read_artifact_meta(abs_p)
+        src_type = 'real_photo' if ev.source_kind == 'uploaded' else ('variation' if ev.evidence_type == 'variation' else ('reconstructed' if ev.evidence_type == 'reconstructed_face' else 'sketch'))
+        badge_map = {'real_photo': 'Authentic Photo', 'variation': 'Variation', 'reconstructed': 'AI Reconstruction', 'sketch': 'Original Sketch'}
+        lbl = meta.get('summary') or ev.original_filename or badge_map.get(src_type, 'Image')
+        candidates.append({
+            'id': str(ev.id),
+            'ev': ev,
+            'abs_path': abs_p,
+            'url': url_for('view_complaint_evidence', complaint_id=complaint.id, evidence_id=ev.id),
+            'source_type': src_type,
+            'badge': badge_map.get(src_type, 'Artifact'),
+            'label': lbl
+        })
+    return candidates
+
+
+def _build_poster_defaults(complaint, profile, is_synthetic=True):
+    inc_date = complaint.incident_at.strftime('%d/%m/%Y') if complaint.incident_at else ''
+    inc_time = complaint.incident_at.strftime('%H:%M') if complaint.incident_at else ''
+    hairstyle = profile.get('hair_style') or (complaint.suspect_hair or '')
+    hair_color = profile.get('hair_color') or ''
+    fh_parts = [x for x in (profile.get('beard_style'), profile.get('moustache_style')) if x and x.lower() != 'none']
+    nose_parts = [x for x in (profile.get('nose_shape'), profile.get('nose_length'), profile.get('nose_width')) if x]
+    mask_desc = (complaint.suspect_mask_description or '').strip()
+    if mask_desc.lower() in ('none', 'nil', 'n/a'):
+        mask_desc = ''
+    disclaimer = (
+        'COMPUTER-GENERATED COMPOSITE NOTICE: This facial representation is a computer-generated hypothesis prepared from witness testimony/variations to assist identification and is not a confirmed photograph.'
+        if is_synthetic else
+        'OFFICIAL LAW ENFORCEMENT NOTICE: Issued strictly for lawful identification assistance. Contact the listed authority directly.'
+    )
+    return {
+        'poster_type': 'Identification Request',
+        'poster_title': 'PERSON OF INTEREST — IDENTIFICATION NOTICE',
+        'template_id': 1,
+        'bg_color': '#ffffff',
+        'text_color': '#0f172a',
+        'issue_date': datetime.utcnow().strftime('%d/%m/%Y'),
+        'additional_message': '',
+        'disclaimer': disclaimer,
+        'full_name': 'UNIDENTIFIED SUBJECT',
+        'alias_name': '',
+        'age': '',
+        'approx_age': profile.get('approx_age') or str(complaint.suspect_approx_age or ''),
+        'gender': profile.get('gender') or (complaint.suspect_gender or ''),
+        'dob': '',
+        'nationality': '',
+        'height': profile.get('height') or (complaint.suspect_height or ''),
+        'weight': profile.get('weight') or '',
+        'body_build': profile.get('body_build') or (complaint.suspect_build or ''),
+        'skin_tone': profile.get('skin_tone') or '',
+        'complexion': profile.get('complexion') or (complaint.suspect_complexion or ''),
+        'face_shape': profile.get('face_shape') or '',
+        'eye_color': profile.get('eye_color') or (complaint.suspect_eyes or ''),
+        'hair_color': hair_color,
+        'hairstyle': hairstyle,
+        'facial_hair': ', '.join(fh_parts),
+        'nose_characteristics': ', '.join(nose_parts),
+        'overall_appearance': profile.get('additional_physical_description') or (complaint.suspect_additional_details or ''),
+        'scars': profile.get('scars') if profile.get('scars', '').lower() != 'none' else '',
+        'tattoos': profile.get('tattoos') if profile.get('tattoos', '').lower() != 'none' else '',
+        'moles': profile.get('moles') if profile.get('moles', '').lower() != 'none' else '',
+        'birthmarks': profile.get('birthmarks') if profile.get('birthmarks', '').lower() != 'none' else '',
+        'spectacles': profile.get('spectacles') or '',
+        'accessories': complaint.suspect_accessories or '',
+        'distinguishing_features': profile.get('identifying_marks') or (complaint.suspect_identifying_marks or ''),
+        'other_id_marks': mask_desc,
+        'last_known_clothing': complaint.suspect_clothing or '',
+        'shirt_color': '',
+        'pant_color': '',
+        'footwear': '',
+        'clothing_accessories': complaint.suspect_accessories or '',
+        'additional_clothing': '',
+        'case_type': complaint.category or 'Forensic Inquiry',
+        'case_reference_number': complaint.complaint_number,
+        'incident_date': inc_date,
+        'incident_time': inc_time,
+        'incident_location': complaint.location_address or '',
+        'last_seen_location': complaint.location_address or '',
+        'last_seen_date': inc_date,
+        'case_description': complaint.narrative or complaint.title or '',
+        'additional_case_info': '',
+        'police_station': complaint.assigned_station or 'ThirdEye Investigation Division',
+        'investigating_officer': complaint.assigned_officer_name or 'Investigating Officer',
+        'official_phone': complaint.assigned_officer_contact or '+91 100 / +91 112',
+        'official_email': '',
+        'reporting_address': '',
+        'helpline_number': '+91 112',
+        'additional_instructions': 'Callers may report confidentially. Do not approach independently.',
+    }
+
+
+def _list_poster_history(complaint, root):
+    rows = complaint.evidence.filter_by(evidence_type='poster').order_by(ComplaintEvidence.created_at.desc()).all()
+    hist = []
+    for ev in rows:
+        clean_rel = ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+        abs_p = os.path.abspath(os.path.join(root, clean_rel))
+        meta = _read_artifact_meta(abs_p)
+        hist.append({
+            'id': ev.id,
+            'filename': ev.original_filename or f'poster_{ev.id}.pdf',
+            'poster_title': meta.get('poster_title') or meta.get('custom_title') or ev.original_filename,
+            'poster_type': meta.get('poster_type') or 'Notice',
+            'template_id': meta.get('template_id') or 1,
+            'access_level': ev.access_level,
+            'created_at_str': ev.created_at.strftime('%d %b %Y, %H:%M') if ev.created_at else '',
+        })
+    return hist
+
+
 @app.route('/cases/<int:complaint_id>/poster', methods=['GET', 'POST'])
 @login_required
 def case_poster(complaint_id):
@@ -1121,61 +1524,127 @@ def case_poster(complaint_id):
         flash(f"Stage policy violation: {msg}", 'danger')
         return redirect(url_for('case_workspace', complaint_id=complaint.id))
 
-    if request.method != 'POST':
-        flash('Case poster generation requires POST request from case workspace.', 'info')
-        return redirect(url_for('case_workspace', complaint_id=complaint.id))
-
     root = get_case_storage_root()
-    primary_ev = None
-    if complaint.facial_reference_type == 'none':
-        for t in ['variation', 'reconstructed_face', 'sketch']:
-            primary_ev = complaint.evidence.filter_by(source_kind='generated', evidence_type=t).order_by(ComplaintEvidence.created_at.desc()).first()
-            if primary_ev:
-                break
-    elif complaint.facial_reference_type == 'photo_normal':
-        primary_ev = complaint.evidence.filter_by(source_kind='uploaded', evidence_type='photo').order_by(ComplaintEvidence.created_at.desc()).first()
-
-    if not primary_ev:
+    candidates = _collect_poster_candidates(complaint, root)
+    if not candidates:
         flash('An identifiable image is required before a poster draft can be created.', 'danger')
         return redirect(url_for('case_workspace', complaint_id=complaint.id))
 
-    clean_rel = primary_ev.storage_path.replace('case_storage/', '').replace('\\', '/')
-    abs_img_path = os.path.abspath(os.path.join(root, clean_rel))
+    physical_profile = extract_physical_profile(complaint)
+    primary_cand = candidates[0]
+    selected_image_id = (request.args.get('selected_ev_id') or request.form.get('selected_evidence_id') or '').strip()
+    if selected_image_id and any(c['id'] == selected_image_id for c in candidates):
+        primary_cand = next(c for c in candidates if c['id'] == selected_image_id)
+    elif request.args.get('selected_image') == 'sketch':
+        for c in candidates:
+            if c['source_type'] in ('sketch', 'reconstructed', 'real_photo'):
+                primary_cand = c
+                break
+    selected_image_id = primary_cand['id']
 
+    is_synth = (primary_cand['source_type'] != 'real_photo')
+    poster_defaults = _build_poster_defaults(complaint, physical_profile, is_synthetic=is_synth)
+
+    editing_poster_id = (request.args.get('edit_poster_id') or request.form.get('editing_poster_id') or '').strip()
+    if request.method == 'GET' and editing_poster_id and editing_poster_id.isdigit():
+        edit_ev = ComplaintEvidence.query.filter_by(id=int(editing_poster_id), complaint_id=complaint.id, evidence_type='poster').first()
+        if edit_ev:
+            clean_erel = edit_ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+            edit_meta = _read_artifact_meta(os.path.abspath(os.path.join(root, clean_erel)))
+            for k, v in edit_meta.items():
+                if k in poster_defaults and v is not None:
+                    poster_defaults[k] = v
+            if edit_ev.source_evidence_id and any(c['id'] == str(edit_ev.source_evidence_id) for c in candidates):
+                selected_image_id = str(edit_ev.source_evidence_id)
+
+    poster_history = _list_poster_history(complaint, root)
+    client_candidates = [{'id': c['id'], 'url': c['url'], 'source_type': c['source_type'], 'badge': c['badge'], 'label': c['label']} for c in candidates]
+
+    if request.method == 'GET':
+        return render_template(
+            'case_poster.html',
+            complaint=complaint,
+            candidate_images=client_candidates,
+            selected_image_id=selected_image_id,
+            poster_defaults=poster_defaults,
+            poster_history=poster_history,
+            editing_poster_id=editing_poster_id
+        )
+
+    # POST: Generate A4 PDF + High-Res PNG & Register Artifact
     session_id = get_or_create_session_id()
     temp_dir = get_session_dir('posters', session_id)
 
-    lbl = "LAST KNOWN PHOTOGRAPH" if primary_ev.source_kind == 'uploaded' else "COMPUTER-GENERATED RECONSTRUCTION"
+    picked = primary_cand
+    form_data = dict(poster_defaults)
+    for key in list(poster_defaults.keys()):
+        if key in request.form:
+            form_data[key] = (request.form.get(key) or '').strip()
 
+    try:
+        tpl_id = max(1, min(5, int(form_data.get('template_id') or 1)))
+    except (ValueError, TypeError):
+        tpl_id = 1
+
+    # Server validation: required station & contact phone
+    if not form_data.get('police_station') or not form_data.get('official_phone'):
+        flash('Police Station / Organization Name and Official Contact Number are required for poster generation.', 'warning')
+        return render_template(
+            'case_poster.html',
+            complaint=complaint,
+            candidate_images=client_candidates,
+            selected_image_id=selected_image_id,
+            poster_defaults=form_data,
+            poster_history=poster_history,
+            editing_poster_id=editing_poster_id
+        )
+
+    # Optional organization logo upload validation
+    logo_path = None
+    logo_file = request.files.get('org_logo')
+    if logo_file and logo_file.filename:
+        ext = os.path.splitext(logo_file.filename)[1].lower()
+        if ext in ('.png', '.jpg', '.jpeg'):
+            try:
+                from PIL import Image as _PILImage
+                raw_logo = logo_file.read()
+                if len(raw_logo) <= 5 * 1024 * 1024:
+                    pil_im = _PILImage.open(io.BytesIO(raw_logo))
+                    pil_im.verify()
+                    logo_path = os.path.join(temp_dir, f"logo_{uuid.uuid4().hex[:8]}{ext}")
+                    with open(logo_path, 'wb') as lf:
+                        lf.write(raw_logo)
+            except Exception:
+                logo_path = None
+
+    lbl = "AUTHENTIC CASE PHOTOGRAPH" if picked['source_type'] == 'real_photo' else "COMPUTER-GENERATED COMPOSITE"
     primary_face = {
-        'image_path': abs_img_path,
-        'source_type': 'real_photo' if primary_ev.source_kind == 'uploaded' else 'reconstructed',
+        'image_path': picked['abs_path'],
+        'source_type': picked['source_type'],
         'label': lbl
     }
 
-    person_data = {
-        'full_name': 'UNIDENTIFIED SUBJECT',
-        'gender': complaint.suspect_gender or 'Unknown',
-        'age': str(complaint.suspect_approx_age or 'Unknown'),
-        'case_number': complaint.complaint_number,
-        'police_station': complaint.assigned_station or 'ThirdEye Investigation Division',
-        'contact_person': complaint.assigned_officer_name or 'Investigating Authority',
-        'phone': complaint.assigned_officer_contact or '+91 100 / +91 112',
-        'location': complaint.location_address or 'Unspecified Location',
-        'date_missing': complaint.incident_at.strftime('%d/%m/%Y') if complaint.incident_at else time.strftime('%d/%m/%Y'),
-        'description': complaint.narrative or complaint.title or '',
-        'custom_title': 'SUSPECT IDENTIFICATION NOTICE'
-    }
+    person_data = dict(form_data)
+    person_data['template_id'] = tpl_id
+    person_data['comprehensive_layout'] = True
+    person_data['custom_title'] = form_data.get('poster_title') or 'PERSON OF INTEREST'
+    person_data['phone'] = form_data.get('official_phone')
+    person_data['contact_person'] = form_data.get('investigating_officer')
+    person_data['case_number'] = form_data.get('case_reference_number') or complaint.complaint_number
+    person_data['description'] = form_data.get('case_description')
+    if logo_path:
+        person_data['logo_path'] = logo_path
 
     metadata = {
-        'title': 'POLICE FORENSIC IDENTIFICATION NOTICE',
-        'ref_no': complaint.complaint_number
+        'title': person_data['custom_title'],
+        'ref_no': person_data['case_number'],
+        'date': form_data.get('issue_date') or datetime.utcnow().strftime('%d/%m/%Y')
     }
 
     res = generate_poster_pdf(
         primary_face=primary_face,
         addl_faces=[],
-        template_id=1,
+        template_id=tpl_id,
         person_data=person_data,
         metadata=metadata,
         orientation='portrait',
@@ -1183,22 +1652,76 @@ def case_poster(complaint_id):
     )
 
     pdf_path = res['pdf_path']
+    png_path = res.get('png_path')
     with open(pdf_path, 'rb') as pf:
         pdf_bytes = pf.read()
 
-    save_case_artifact(
+    saved_ev = save_case_artifact(
         complaint_id=complaint.id,
         actor_id=session['user_id'],
         file_bytes=pdf_bytes,
         filename=f"poster_{complaint.complaint_number}.pdf",
         evidence_type='poster',
-        generation_method='ReportLab A4 Vector Publisher',
-        source_evidence_id=primary_ev.id,
+        generation_method='ReportLab A4 Vector & High-Res PNG Publisher',
+        source_evidence_id=picked['ev'].id,
         access_level='internal'
     )
 
-    flash('Poster draft generated and registered as an internal case artifact. Notice: Administrator approval is required before public distribution.', 'info')
-    return redirect(url_for('case_workspace', complaint_id=complaint.id))
+    clean_saved_rel = saved_ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+    abs_saved_pdf = os.path.abspath(os.path.join(root, clean_saved_rel))
+    if png_path and os.path.isfile(png_path):
+        import shutil as _shutil
+        _shutil.copy2(png_path, os.path.splitext(abs_saved_pdf)[0] + '.png')
+
+    meta_to_save = {k: v for k, v in form_data.items()}
+    meta_to_save['selected_evidence_id'] = selected_image_id
+    meta_to_save['generated_at'] = datetime.utcnow().isoformat()
+    _write_artifact_meta(abs_saved_pdf, meta_to_save)
+
+    flash('Stage 4 A4 Poster (PDF & PNG) generated and registered to case dossier. Notice: Administrator approval is required before public distribution.', 'success')
+    poster_history = _list_poster_history(complaint, root)
+    return render_template(
+        'case_poster.html',
+        complaint=complaint,
+        candidate_images=client_candidates,
+        selected_image_id=selected_image_id,
+        poster_defaults=form_data,
+        poster_history=poster_history,
+        editing_poster_id=str(saved_ev.id)
+    )
+
+
+@app.route('/cases/<int:complaint_id>/poster/<int:evidence_id>/download-png')
+@login_required
+def download_case_poster_png(complaint_id, evidence_id):
+    complaint = Complaint.query.get(complaint_id)
+    if not complaint:
+        abort(404)
+
+    ev = ComplaintEvidence.query.filter_by(id=evidence_id, complaint_id=complaint.id).first()
+    if not ev or ev.evidence_type != 'poster':
+        abort(404)
+
+    if ev.access_level != 'public_notice':
+        if session.get('role') != 'admin' and complaint.created_by_id != session.get('user_id'):
+            abort(403)
+
+    root = os.path.abspath(get_case_storage_root())
+    clean_rel = ev.storage_path.replace('case_storage/', '').replace('\\', '/')
+    abs_pdf = os.path.abspath(os.path.join(root, clean_rel))
+    if not abs_pdf.startswith(root + os.sep) or not os.path.isfile(abs_pdf):
+        abort(404)
+
+    abs_png = os.path.splitext(abs_pdf)[0] + '.png'
+    if not os.path.isfile(abs_png):
+        from poster_generator import render_poster_pdf_to_png
+        abs_png = render_poster_pdf_to_png(abs_pdf, dpi=220)
+    if not abs_png or not os.path.isfile(abs_png):
+        abort(404)
+
+    from flask import send_file
+    base_name = os.path.splitext(ev.original_filename or f"poster_{ev.id}.pdf")[0]
+    return send_file(abs_png, mimetype='image/png', as_attachment=True, download_name=f"{base_name}.png")
 
 
 @app.route('/cases/<int:complaint_id>/poster/<int:evidence_id>/download')
@@ -1451,8 +1974,8 @@ def construct_face():
 
 
 # --- CREATE FACE VARIATIONS ROUTE (PHASE 4.1 PHOTO INPUT & SINGLE OUTPUT) ---
-@app.route('/create-variations', methods=['GET', 'POST'])
 @app.route('/face_variations', methods=['GET', 'POST'])
+@app.route('/create-variations', methods=['GET', 'POST'])
 @login_required
 def create_variations():
     return _guard_standalone_route('variations')
@@ -2035,8 +2558,8 @@ def download_poster(filename):
 
 
 # --- PHASE 3 & 4: COMPLAINT WORKFLOW ROUTES ---
-@app.route('/my-complaints')
 @app.route('/my_complaints')
+@app.route('/my-complaints')
 @login_required
 @user_required
 def my_complaints():
@@ -2222,7 +2745,13 @@ def edit_complaint(complaint_id):
     active_step = request.args.get('step', 1, type=int)
     if active_step < 1 or active_step > 5:
         active_step = 1
-    return render_template('complaint_wizard.html', complaint=complaint, evidence_list=evidence_list, active_step=active_step)
+    return render_template(
+        'complaint_wizard.html',
+        complaint=complaint,
+        evidence_list=evidence_list,
+        active_step=active_step,
+        physical_profile=extract_physical_profile(complaint)
+    )
 
 
 @app.route('/complaints/<int:complaint_id>/draft', methods=['POST'])
@@ -2440,4 +2969,7 @@ if __name__ == '__main__':
     os.makedirs(app.config['GENERATED_FACES_FOLDER'], exist_ok=True)
     os.makedirs(app.config['GENERATED_VARIATIONS_FOLDER'], exist_ok=True)
     os.makedirs(app.config['GENERATED_POSTERS_FOLDER'], exist_ok=True)
-    app.run(debug=True)
+    host = os.environ.get('THIRDEYE_HOST', '127.0.0.1')
+    port = int(os.environ.get('THIRDEYE_PORT', '5000'))
+    debug_flag = os.environ.get('FLASK_DEBUG', '0') in ('1', 'true', 'True') and os.environ.get('FLASK_ENV', 'development') != 'production'
+    app.run(host=host, port=port, debug=debug_flag, threaded=True)

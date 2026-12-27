@@ -96,6 +96,12 @@ model/sketch_to_face/*.h5
 model/face_parsing/resnet18.onnx
 test_fancy.*
 *.aux
+*.toc
+*.lof
+*.lot
+*.out
+ThirdEye_Final_Delivery/
+test_results_report.xml
 
 # --- Photographic Variation Assets (Require Manual Acquisition / License Attribution) ---
 static/variation_assets_photo/*.png
@@ -121,3 +127,12 @@ storage_cleanup_audit.py
 prototype_hair_transfer.py
 phase*.md
 phase44_model_benchmark.py
+
+# --- Academic Reports, Presentations & Local Report Generators (Excluded from App Repo) ---
+FINAL_PROJECT_REPORTS/
+ThirdEye_Final_Demo_Presentation/
+ThirdEye_Final_Project_Report.pdf
+build_and_verify_all_5_reports.py
+build_clean_docx.py
+report_chapters_part*.py
+report_preamble.py

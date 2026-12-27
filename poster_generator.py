@@ -2,12 +2,13 @@ import os
 import io
 import time
 import uuid
+import re
 from PIL import Image
 from reportlab.lib.pagesizes import A4, landscape
 from reportlab.lib import colors
 from reportlab.pdfgen import canvas
 from reportlab.lib.units import mm
-from reportlab.lib.utils import ImageReader
+from reportlab.lib.utils import ImageReader, simpleSplit
 
 # Standard disclaimers per Phase 6 specifications
 DISCLAIMER_GENERATED = (
@@ -92,12 +93,17 @@ def draw_fitted_image(c, img_path, x, y, max_w, max_h, label=None, label_bg=colo
 
     # Optional label strip at bottom of image
     if label:
+        lbl_text = str(label).upper()
         lbl_h = 5.5 * mm
         c.setFillColor(label_bg)
         c.rect(draw_x, draw_y, draw_w, lbl_h, fill=1, stroke=0)
         c.setFillColor(colors.white)
-        c.setFont("Helvetica-Bold", 7)
-        c.drawCentredString(draw_x + draw_w / 2, draw_y + 1.8 * mm, label.upper())
+        font_sz = 6.5 if len(lbl_text) <= 24 else 5.4
+        c.setFont("Helvetica-Bold", font_sz)
+        while font_sz > 4.2 and c.stringWidth(lbl_text, "Helvetica-Bold", font_sz) > (draw_w - 3 * mm):
+            font_sz -= 0.4
+            c.setFont("Helvetica-Bold", font_sz)
+        c.drawCentredString(draw_x + draw_w / 2, draw_y + 1.8 * mm, lbl_text)
 
 
 def draw_contact_box(c, x, y, w, h, phone, alt_phone=None, contact_person=None, case_no=None, agency=None, style="standard"):
@@ -869,12 +875,348 @@ def render_template_5(c, page_w, page_h, primary_face, addl_faces, data, meta):
 
 
 # =========================================================================
+# COMPREHENSIVE STAGE 4 POSTER ENGINE (SECTIONS A-G + HIGH-RES PNG)
+# =========================================================================
+
+def _safe_hex_color(value, fallback="#ffffff"):
+    s = str(value or "").strip()
+    if re.fullmatch(r"#[0-9a-fA-F]{6}", s):
+        return colors.HexColor(s)
+    return colors.HexColor(fallback)
+
+
+def _clean_val(val):
+    if val is None:
+        return ""
+    s = str(val).strip()
+    if s.lower() in ("", "unknown", "none", "n/a", "null", "unspecified", "keep original"):
+        return ""
+    return s
+
+
+def render_poster_pdf_to_png(pdf_path, dpi=220):
+    """Renders page 0 of a generated A4 PDF vector poster into a crisp high-resolution PNG."""
+    png_path = os.path.splitext(pdf_path)[0] + ".png"
+    try:
+        try:
+            import pymupdf
+        except ImportError:
+            import fitz as pymupdf
+        doc = pymupdf.open(pdf_path)
+        if len(doc) > 0:
+            pix = doc[0].get_pixmap(dpi=dpi, alpha=False)
+            pix.save(png_path)
+        doc.close()
+        if os.path.exists(png_path):
+            return png_path
+    except Exception:
+        pass
+    return None
+
+
+def _draw_wrapped_section_card(c, x, top_y, avail_w, title, body_lines, accent_color, text_color, bg_card=None, font_size=7.6, leading=9.8, max_lines=10):
+    """
+    Draws a dynamically heighted card with wrapped lines using simpleSplit so text never overlaps.
+    Returns bottom Y coordinate after card.
+    """
+    wrapped = []
+    inner_w = avail_w - 8 * mm
+    for line in body_lines:
+        if not line:
+            continue
+        parts = simpleSplit(str(line), "Helvetica", font_size, inner_w)
+        wrapped.extend(parts)
+
+    if not wrapped:
+        return top_y
+
+    if len(wrapped) > max_lines:
+        wrapped = wrapped[:max_lines]
+        if len(wrapped[-1]) > 4:
+            wrapped[-1] = wrapped[-1][:-3] + "..."
+
+    pad_top = 6.2 * mm
+    pad_bot = 2.8 * mm
+    content_h = len(wrapped) * leading
+    box_h = pad_top + content_h + pad_bot
+    bottom_y = top_y - box_h
+
+    c.saveState()
+    if bg_card:
+        c.setFillColor(bg_card)
+    else:
+        c.setFillColor(colors.Color(0.97, 0.98, 0.99, alpha=0.85))
+    c.setStrokeColor(colors.HexColor("#cbd5e1"))
+    c.setLineWidth(0.75)
+    c.roundRect(x, bottom_y, avail_w, box_h, 3, fill=1, stroke=1)
+
+    c.setFillColor(accent_color)
+    c.setFont("Helvetica-Bold", 7.4)
+    c.drawString(x + 4 * mm, top_y - 4.4 * mm, title.upper())
+
+    c.setFillColor(text_color)
+    c.setFont("Helvetica", font_size)
+    cy = top_y - 8.2 * mm
+    for wline in wrapped:
+        c.drawString(x + 4 * mm, cy, wline)
+        cy -= leading
+    c.restoreState()
+    return bottom_y
+
+
+def render_comprehensive_poster(c, page_w, page_h, primary_face, addl_faces, data, meta):
+    """
+    Full A4 Forensic Poster supporting Sections A-G, Poster Types, Templates 1-5,
+    Custom Background/Text Colors, Organization Logo, and Zero-Overlap Wrapping.
+    """
+    margin_x = 12 * mm
+    avail_w = page_w - 2 * margin_x
+
+    bg_color = _safe_hex_color(data.get("bg_color"), "#ffffff")
+    text_color = _safe_hex_color(data.get("text_color"), "#0f172a")
+    tpl_id = int(data.get("template_id") or 1)
+    poster_type = _clean_val(data.get("poster_type")) or "Identification Request"
+
+    accent_map = {
+        1: colors.HexColor("#0f172a"),
+        2: colors.HexColor("#7f1d1d"),
+        3: colors.HexColor("#134e4a"),
+        4: colors.HexColor("#1e293b"),
+        5: colors.HexColor("#991b1b") if "wanted" in poster_type.lower() else colors.HexColor("#0c4a6e"),
+    }
+    accent = accent_map.get(tpl_id, colors.HexColor("#0f172a"))
+
+    # Full page background fill
+    c.saveState()
+    c.setFillColor(bg_color)
+    c.rect(0, 0, page_w, page_h, fill=1, stroke=0)
+    c.setStrokeColor(accent)
+    c.setLineWidth(1.4)
+    c.rect(6 * mm, 6 * mm, page_w - 12 * mm, page_h - 12 * mm, fill=0, stroke=1)
+    c.restoreState()
+
+    # 1. Top Banner Header + Optional Organization Logo
+    header_h = 24 * mm
+    header_y = page_h - margin_x - header_h
+    c.setFillColor(accent)
+    c.roundRect(margin_x, header_y, avail_w, header_h, 3, fill=1, stroke=0)
+
+    logo_path = data.get("logo_path")
+    has_logo = bool(logo_path and os.path.exists(logo_path))
+    if has_logo:
+        draw_fitted_image(
+            c, logo_path, page_w - margin_x - 21 * mm, header_y + 2 * mm,
+            19 * mm, 20 * mm, label=None, border_color=colors.white, border_width=0.6
+        )
+
+    title_str = (_clean_val(data.get("poster_title")) or _clean_val(data.get("custom_title")) or meta.get("title") or "OFFICIAL NOTICE").upper()
+    text_x = margin_x + 4 * mm
+    c.setFillColor(colors.HexColor("#38bdf8") if tpl_id in (1, 3, 4) else colors.HexColor("#fde047"))
+    c.setFont("Helvetica-Bold", 7.8)
+    c.drawString(text_x, header_y + header_h - 5.2 * mm, f"{poster_type.upper()}   |   REF: {meta.get('ref_no')}   |   ISSUE DATE: {meta.get('date')}")
+
+    max_title_w = avail_w - (28 * mm if has_logo else 8 * mm)
+    title_lines = simpleSplit(title_str, "Helvetica-Bold", 15, max_title_w)[:2]
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 15)
+    ty = header_y + header_h - 11.8 * mm
+    for tl in title_lines:
+        c.drawString(text_x, ty, tl)
+        ty -= 5.8 * mm
+
+    # 2. Image (Left) + Personal & Physical Profile Summary (Right)
+    top_row_y = header_y - 4 * mm
+    is_land = page_w > page_h
+    img_w = 56 * mm if not is_land else 66 * mm
+    img_h = 66 * mm if not is_land else 68 * mm
+    img_box_y = top_row_y - img_h
+
+    src_type = primary_face.get("source_type", "sketch")
+    img_lbl = primary_face.get("label") or ("AUTHENTIC PHOTOGRAPH" if src_type == "real_photo" else "COMPUTER-GENERATED COMPOSITE")
+    draw_fitted_image(
+        c, primary_face.get("image_path"), margin_x, img_box_y,
+        img_w, img_h, label=img_lbl, label_bg=accent, border_color=accent, border_width=1.4
+    )
+
+    info_x = margin_x + img_w + 4 * mm
+    info_w = avail_w - img_w - 4 * mm
+    full_name = _clean_val(data.get("full_name")) or "UNIDENTIFIED SUBJECT"
+    alias = _clean_val(data.get("alias_name"))
+    name_hdr = f"{full_name.upper()} (Alias: {alias})" if alias else full_name.upper()
+
+    personal_lines = []
+    sec_a_parts = [
+        ("Age", _clean_val(data.get("age")) or _clean_val(data.get("approx_age"))),
+        ("Gender", _clean_val(data.get("gender"))),
+        ("DOB", _clean_val(data.get("dob"))),
+        ("Nationality", _clean_val(data.get("nationality"))),
+    ]
+    a_line = "  |  ".join([f"{k}: {v}" for k, v in sec_a_parts if v])
+    if a_line:
+        personal_lines.append(a_line)
+
+    sec_b_parts = [
+        ("Height", _clean_val(data.get("height"))),
+        ("Weight", _clean_val(data.get("weight"))),
+        ("Build", _clean_val(data.get("body_build")) or _clean_val(data.get("build"))),
+        ("Skin Tone", _clean_val(data.get("skin_tone"))),
+        ("Complexion", _clean_val(data.get("complexion"))),
+        ("Face", _clean_val(data.get("face_shape"))),
+        ("Eyes", _clean_val(data.get("eye_color")) or _clean_val(data.get("eyes"))),
+        ("Hair", " / ".join(filter(None, [_clean_val(data.get("hairstyle")) or _clean_val(data.get("hair")), _clean_val(data.get("hair_color"))]))),
+        ("Facial Hair", _clean_val(data.get("facial_hair"))),
+        ("Nose", _clean_val(data.get("nose_characteristics"))),
+    ]
+    for idx in range(0, len(sec_b_parts), 2):
+        chunk = [f"{k}: {v}" for k, v in sec_b_parts[idx:idx+2] if v]
+        if chunk:
+            personal_lines.append("  |  ".join(chunk))
+    if _clean_val(data.get("overall_appearance")):
+        personal_lines.append(f"Appearance: {_clean_val(data.get('overall_appearance'))}")
+
+    if not personal_lines:
+        personal_lines = ["Subject physical attributes under active investigation."]
+
+    info_bot = _draw_wrapped_section_card(
+        c, info_x, top_row_y, info_w,
+        f"SUBJECT IDENTITY & APPEARANCE — {name_hdr[:42]}",
+        personal_lines, accent, text_color, font_size=7.4, leading=9.2, max_lines=14
+    )
+
+    cursor_y = min(img_box_y, info_bot) - 3.5 * mm
+
+    # Reserve exact bottom space for Disclaimer + Contact Box
+    footer_y = 9 * mm
+    disc_h = 11 * mm
+    contact_h = 26 * mm
+    contact_y = footer_y + disc_h + 2.5 * mm
+    min_body_y = contact_y + contact_h + 3 * mm
+
+    # 3. Section C: Identification Marks
+    marks_parts = [
+        ("Scars", _clean_val(data.get("scars"))),
+        ("Tattoos", _clean_val(data.get("tattoos"))),
+        ("Moles", _clean_val(data.get("moles"))),
+        ("Birthmarks", _clean_val(data.get("birthmarks"))),
+        ("Spectacles", _clean_val(data.get("spectacles"))),
+        ("Accessories", _clean_val(data.get("accessories"))),
+        ("Distinguishing", _clean_val(data.get("distinguishing_features")) or _clean_val(data.get("identifying_marks"))),
+        ("Other Marks", _clean_val(data.get("other_id_marks"))),
+    ]
+    marks_str = "  |  ".join([f"{k}: {v}" for k, v in marks_parts if v])
+    if marks_str and cursor_y > min_body_y + 18 * mm:
+        cursor_y = _draw_wrapped_section_card(
+            c, margin_x, cursor_y, avail_w, "IDENTIFICATION MARKS & FEATURES",
+            [marks_str], accent, text_color, font_size=7.5, leading=9.2, max_lines=4
+        ) - 3 * mm
+
+    # 4. Section D: Clothing Details
+    cloth_parts = [
+        ("Clothing", _clean_val(data.get("last_known_clothing"))),
+        ("Shirt", _clean_val(data.get("shirt_color"))),
+        ("Pant/Bottom", _clean_val(data.get("pant_color"))),
+        ("Footwear", _clean_val(data.get("footwear"))),
+        ("Worn Acc.", _clean_val(data.get("clothing_accessories"))),
+        ("Notes", _clean_val(data.get("additional_clothing"))),
+    ]
+    cloth_str = "  |  ".join([f"{k}: {v}" for k, v in cloth_parts if v])
+    if cloth_str and cursor_y > min_body_y + 16 * mm:
+        cursor_y = _draw_wrapped_section_card(
+            c, margin_x, cursor_y, avail_w, "LAST KNOWN CLOTHING & ATTIRE",
+            [cloth_str], accent, text_color, font_size=7.5, leading=9.2, max_lines=3
+        ) - 3 * mm
+
+    # 5. Section E + Public Message: Case & Incident Details
+    case_lines = []
+    meta_bits = [
+        ("Case Type", _clean_val(data.get("case_type"))),
+        ("Case Ref", _clean_val(data.get("case_reference_number")) or meta.get("ref_no")),
+        ("Incident", " ".join(filter(None, [_clean_val(data.get("incident_date")), _clean_val(data.get("incident_time"))]))),
+        ("Location", _clean_val(data.get("incident_location")) or _clean_val(data.get("location"))),
+        ("Last Seen", " ".join(filter(None, [_clean_val(data.get("last_seen_location")), _clean_val(data.get("last_seen_date"))]))),
+    ]
+    meta_line = "  |  ".join([f"{k}: {v}" for k, v in meta_bits if v])
+    if meta_line:
+        case_lines.append(meta_line)
+    desc_val = _clean_val(data.get("case_description")) or _clean_val(data.get("description"))
+    if desc_val:
+        case_lines.append(desc_val)
+    extra_case = _clean_val(data.get("additional_case_info"))
+    if extra_case:
+        case_lines.append(extra_case)
+    addl_msg = _clean_val(data.get("additional_message"))
+    if addl_msg:
+        case_lines.append(f"Public Appeal: {addl_msg}")
+
+    if case_lines and cursor_y > min_body_y + 16 * mm:
+        avail_lines = max(2, int((cursor_y - min_body_y - 8 * mm) / 9.2))
+        cursor_y = _draw_wrapped_section_card(
+            c, margin_x, cursor_y, avail_w, "CASE DETAILS & INVESTIGATIVE SUMMARY",
+            case_lines, accent, text_color, font_size=7.4, leading=9.2, max_lines=min(8, avail_lines)
+        ) - 3 * mm
+
+    # 6. Section F: Investigating Authority Contact Box (Fixed safely above footer)
+    c.saveState()
+    c.setFillColor(accent)
+    c.setStrokeColor(colors.HexColor("#0284c7"))
+    c.setLineWidth(1.2)
+    c.roundRect(margin_x, contact_y, avail_w, contact_h, 4, fill=1, stroke=1)
+
+    c.setFillColor(colors.HexColor("#bae6fd"))
+    c.setFont("Helvetica-Bold", 7.3)
+    c.drawCentredString(margin_x + avail_w / 2, contact_y + contact_h - 4.8 * mm, "IF YOU HAVE ANY INFORMATION, REPORT IMMEDIATELY TO:")
+
+    phone_main = _clean_val(data.get("official_phone")) or _clean_val(data.get("phone")) or "+91 100 / +91 112"
+    helpline = _clean_val(data.get("helpline_number"))
+    phone_disp = f"{phone_main}   |   Helpline: {helpline}" if helpline and helpline != phone_main else phone_main
+    c.setFillColor(colors.white)
+    c.setFont("Helvetica-Bold", 11.5)
+    c.drawCentredString(margin_x + avail_w / 2, contact_y + contact_h - 11.2 * mm, phone_disp[:70])
+
+    contact_sub_1 = "  •  ".join(filter(None, [
+        _clean_val(data.get("police_station")) or "ThirdEye Investigation Division",
+        f"IO: {_clean_val(data.get('investigating_officer') or data.get('contact_person'))}" if _clean_val(data.get("investigating_officer") or data.get("contact_person")) else "",
+        _clean_val(data.get("official_email")),
+    ]))
+    c.setFillColor(colors.HexColor("#e2e8f0"))
+    c.setFont("Helvetica", 7.2)
+    c.drawCentredString(margin_x + avail_w / 2, contact_y + 7.2 * mm, contact_sub_1[:105])
+
+    contact_sub_2 = "  |  ".join(filter(None, [
+        _clean_val(data.get("reporting_address")),
+        _clean_val(data.get("additional_instructions")),
+    ]))
+    if contact_sub_2:
+        c.setFont("Helvetica-Oblique", 6.8)
+        c.drawCentredString(margin_x + avail_w / 2, contact_y + 2.8 * mm, contact_sub_2[:110])
+    c.restoreState()
+
+    # 7. Footer Forensic Disclaimer
+    c.saveState()
+    c.setFillColor(colors.HexColor("#f1f5f9"))
+    c.setStrokeColor(colors.HexColor("#94a3b8"))
+    c.setLineWidth(0.6)
+    c.roundRect(margin_x, footer_y, avail_w, disc_h, 2, fill=1, stroke=1)
+    disc_txt = _clean_val(data.get("disclaimer")) or (
+        DISCLAIMER_GENERATED if src_type in ("reconstructed", "variation", "sketch") else
+        "OFFICIAL PUBLIC NOTICE: Subject image and details are issued for authorized law enforcement identification only."
+    )
+    disc_lines = simpleSplit(disc_txt, "Helvetica-Bold", 6.2, avail_w - 8 * mm)[:2]
+    c.setFillColor(colors.HexColor("#334155"))
+    c.setFont("Helvetica-Bold", 6.2)
+    dy = footer_y + disc_h - 4.2 * mm
+    for dl in disc_lines:
+        c.drawCentredString(margin_x + avail_w / 2, dy, dl)
+        dy -= 4.0 * mm
+    c.restoreState()
+
+
+# =========================================================================
 # MAIN ENTRY POINT: generate_poster_pdf
 # =========================================================================
 def generate_poster_pdf(primary_face, addl_faces=None, template_id=1, person_data=None, metadata=None, orientation='portrait', output_dir='static/generated_posters'):
     """
-    Renders an A4 PDF wall poster for the selected person and images.
-    Supports all 5 redesigned public display templates.
+    Renders an A4 PDF wall poster (plus high-res 220-DPI PNG companion) for the selected person and images.
     """
     start_time = time.perf_counter()
     os.makedirs(output_dir, exist_ok=True)
@@ -887,10 +1229,10 @@ def generate_poster_pdf(primary_face, addl_faces=None, template_id=1, person_dat
         metadata = {}
 
     meta = {
-        'title': metadata.get('title') or person_data.get('custom_title') or 'PERSON INFORMATION',
-        'ref_no': metadata.get('ref_no') or person_data.get('case_number') or f"TE-{time.strftime('%Y')}-001",
-        'date': metadata.get('date') or person_data.get('date_missing') or time.strftime('%d/%m/%Y'),
-        'notes': metadata.get('notes') or person_data.get('description') or ''
+        'title': metadata.get('title') or person_data.get('poster_title') or person_data.get('custom_title') or 'PERSON INFORMATION',
+        'ref_no': metadata.get('ref_no') or person_data.get('case_reference_number') or person_data.get('case_number') or f"TE-{time.strftime('%Y')}-001",
+        'date': metadata.get('date') or person_data.get('issue_date') or person_data.get('date_missing') or time.strftime('%d/%m/%Y'),
+        'notes': metadata.get('notes') or person_data.get('case_description') or person_data.get('description') or ''
     }
 
     # True A4 Page Size
@@ -910,7 +1252,17 @@ def generate_poster_pdf(primary_face, addl_faces=None, template_id=1, person_dat
     c.setAuthor("ThirdEye Forensic Poster Engine")
     c.setSubject("Public Display Wall Poster")
 
-    if template_id == 1:
+    use_comprehensive = bool(
+        person_data.get('comprehensive_layout')
+        or person_data.get('poster_type')
+        or person_data.get('last_known_clothing')
+        or person_data.get('official_email')
+    )
+    if use_comprehensive:
+        p_copy = dict(person_data)
+        p_copy.setdefault('template_id', template_id)
+        render_comprehensive_poster(c, page_w, page_h, primary_face, addl_faces, p_copy, meta)
+    elif template_id == 1:
         render_template_1(c, page_w, page_h, primary_face, addl_faces, person_data, meta)
     elif template_id == 2:
         render_template_2(c, page_w, page_h, primary_face, addl_faces, person_data, meta)
@@ -926,6 +1278,9 @@ def generate_poster_pdf(primary_face, addl_faces=None, template_id=1, person_dat
     c.showPage()
     c.save()
 
+    png_path = render_poster_pdf_to_png(pdf_path, dpi=220)
+    png_filename = os.path.basename(png_path) if png_path else None
+
     elapsed = round(time.perf_counter() - start_time, 3)
     file_size_kb = round(os.path.getsize(pdf_path) / 1024.0, 1)
 
@@ -933,6 +1288,8 @@ def generate_poster_pdf(primary_face, addl_faces=None, template_id=1, person_dat
         "success": True,
         "pdf_filename": pdf_filename,
         "pdf_path": pdf_path,
+        "png_filename": png_filename,
+        "png_path": png_path,
         "template_id": template_id,
         "orientation": orientation,
         "processing_time": elapsed,

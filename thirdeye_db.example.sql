@@ -67,6 +67,7 @@ CREATE TABLE IF NOT EXISTS `complaints` (
   `suspect_mask_description` text DEFAULT NULL,
   `suspect_identifying_marks` text DEFAULT NULL,
   `suspect_additional_details` text DEFAULT NULL,
+  `suspect_physical_profile` text DEFAULT NULL,
   `facial_reference_type` varchar(50) NOT NULL DEFAULT 'none',
   `status` varchar(40) NOT NULL DEFAULT 'draft',
   `assigned_officer_name` varchar(100) DEFAULT NULL,

@@ -7,6 +7,10 @@
 {% block sidebar_nav %}
 <!-- Left Sidebar: Suspect Physical Description (Replaces standard navigation on Sketch Constructor page) -->
 <div class="sidebar-suspect-container suspect-panel-content" id="sidebarSuspectContainer">
+    <!-- Compact Icon-only Rail Tile (Shown ONLY when sidebar is collapsed) -->
+    <button type="button" class="sidebar-collapsed-rail-tile" onclick="window.ThirdEyeSidebar && window.ThirdEyeSidebar.setCollapsed(false, true)" title="Expand Suspect Physical Description panel" aria-label="Expand Suspect Physical Description">
+        <i class="fa-solid fa-user-secret"></i>
+    </button>
     <!-- Header -->
     <div class="sidebar-suspect-header">
         <div class="d-flex align-items-center gap-2 mb-1">
@@ -110,16 +114,24 @@
         <!-- 9. Nose -->
         <div class="sidebar-attr-card">
             <span class="sidebar-attr-label">Nose</span>
-            <span class="sidebar-attr-value attr-empty" id="side_suspect_nose">
-                Not provided
+            <span class="sidebar-attr-value {% if not (physical_profile and (physical_profile.get('nose_shape') or physical_profile.get('nose_width') or physical_profile.get('nose_length'))) %}attr-empty{% endif %}" id="side_suspect_nose">
+                {% if physical_profile and (physical_profile.get('nose_shape') or physical_profile.get('nose_width') or physical_profile.get('nose_length')) %}
+                    {{ [physical_profile.get('nose_shape'), physical_profile.get('nose_length'), physical_profile.get('nose_width')]|select|join(', ') }}
+                {% else %}
+                    Not provided
+                {% endif %}
             </span>
         </div>
 
         <!-- 10. Lips -->
         <div class="sidebar-attr-card">
             <span class="sidebar-attr-label">Lips</span>
-            <span class="sidebar-attr-value attr-empty" id="side_suspect_lips">
-                Not provided
+            <span class="sidebar-attr-value {% if not (physical_profile and (physical_profile.get('lip_shape') or physical_profile.get('lip_thickness') or physical_profile.get('mouth_width'))) %}attr-empty{% endif %}" id="side_suspect_lips">
+                {% if physical_profile and (physical_profile.get('lip_shape') or physical_profile.get('lip_thickness') or physical_profile.get('mouth_width')) %}
+                    {{ [physical_profile.get('lip_shape'), physical_profile.get('lip_thickness'), physical_profile.get('mouth_width')]|select|join(', ') }}
+                {% else %}
+                    Not provided
+                {% endif %}
             </span>
         </div>
 
@@ -186,19 +198,72 @@
 
 {% block content %}
 <style>
-    /* Expand sidebar width on sketch constructor page for comfortable attribute reading */
-    .app-sidebar {
-        width: 295px !important;
-        min-width: 295px !important;
+    /* Responsive sidebar width on Sketch Constructor page matching global collapsible sidebar */
+    .sidebar-collapsed-rail-tile {
+        display: none;
+        width: 46px;
+        height: 44px;
+        margin: 0.4rem auto;
+        border-radius: var(--border-radius-md);
+        border: 1px solid var(--border-glass);
+        background: var(--gradient-subtle);
+        color: var(--accent-secondary);
+        align-items: center;
+        justify-content: center;
+        font-size: 1.15rem;
+        cursor: pointer;
     }
-    .app-main {
-        margin-left: 295px !important;
-        width: calc(100% - 295px) !important;
+    @media (min-width: 992px) {
+        .app-wrapper {
+            --sidebar-width: 280px;
+        }
+        .app-sidebar {
+            width: var(--sidebar-width) !important;
+            min-width: var(--sidebar-width) !important;
+            max-width: var(--sidebar-width) !important;
+            flex: 0 0 var(--sidebar-width) !important;
+            transition: width 0.25s cubic-bezier(0.4, 0, 0.2, 1), min-width 0.25s cubic-bezier(0.4, 0, 0.2, 1), max-width 0.25s cubic-bezier(0.4, 0, 0.2, 1), flex-basis 0.25s cubic-bezier(0.4, 0, 0.2, 1);
+        }
+        .app-main {
+            margin-left: 0 !important;
+            flex: 1 1 0 !important;
+            width: calc(100% - var(--sidebar-width)) !important;
+            max-width: calc(100% - var(--sidebar-width)) !important;
+            min-width: 0 !important;
+        }
+        .app-wrapper.sidebar-collapsed .app-sidebar {
+            width: var(--sidebar-collapsed-width) !important;
+            min-width: var(--sidebar-collapsed-width) !important;
+            max-width: var(--sidebar-collapsed-width) !important;
+            flex: 0 0 var(--sidebar-collapsed-width) !important;
+            overflow-x: hidden !important;
+        }
+        .app-wrapper.sidebar-collapsed .app-main {
+            width: calc(100% - var(--sidebar-collapsed-width)) !important;
+            max-width: calc(100% - var(--sidebar-collapsed-width)) !important;
+            margin-left: 0 !important;
+        }
+        .app-wrapper.sidebar-collapsed .sidebar-collapsed-rail-tile {
+            display: inline-flex !important;
+        }
+        .app-wrapper.sidebar-collapsed .sidebar-suspect-header,
+        .app-wrapper.sidebar-collapsed .sidebar-suspect-alert,
+        .app-wrapper.sidebar-collapsed .sidebar-attributes-list,
+        .app-wrapper.sidebar-collapsed .sidebar-suspect-footer,
+        .app-wrapper.sidebar-collapsed .sidebar-suspect-empty {
+            display: none !important;
+        }
     }
-    @media (max-width: 992px) {
+    @media (min-width: 1440px) {
+        .app-wrapper {
+            --sidebar-width: 295px;
+        }
+    }
+    @media (max-width: 991.98px) {
         .app-sidebar {
             width: 295px !important;
             min-width: 295px !important;
+            max-width: 295px !important;
             transform: translateX(-100%);
         }
         .app-sidebar.sidebar-open {
@@ -207,6 +272,7 @@
         .app-main {
             margin-left: 0 !important;
             width: 100% !important;
+            max-width: 100% !important;
         }
     }
 
@@ -335,41 +401,48 @@
     .sketch-body {
         background: transparent;
         color: var(--text-primary);
-        padding: 1.8rem 1.4rem;
+        padding: 1.35rem 1.25rem 2rem 1.25rem;
         min-height: calc(100vh - var(--header-height) - 60px);
+        width: 100%;
+    }
+    .sketch-center-shell {
+        max-width: 1220px;
+        width: 100%;
+        margin: 0 auto;
     }
 
     .sketch-header-area {
         text-align: center;
-        margin-bottom: 22px;
+        margin-bottom: 18px;
     }
     .sketch-title {
         font-weight: 700;
-        font-size: 2.1rem;
+        font-size: clamp(1.45rem, 2.2vw, 2.05rem);
         color: var(--text-bright);
         letter-spacing: -0.5px;
         margin-bottom: 6px;
     }
     .sketch-description {
         color: var(--text-secondary);
-        font-size: 0.95rem;
-        max-width: 780px;
+        font-size: 0.92rem;
+        max-width: 760px;
         margin: 0 auto;
     }
 
-    /* Full-Width Main Workspace Grid */
+    /* Full-Width Centered Main Workspace Grid */
     #sketch-workspace {
         display: grid;
-        grid-template-columns: 340px 1fr;
-        gap: 24px;
+        grid-template-columns: minmax(270px, 320px) minmax(0, 1fr);
+        gap: 20px;
         background: var(--bg-surface);
         border: 1px solid var(--border-glass);
-        padding: 24px;
+        padding: 20px;
         border-radius: var(--border-radius-lg);
         box-shadow: var(--glass-shadow);
         backdrop-filter: blur(14px);
         -webkit-backdrop-filter: blur(14px);
         width: 100%;
+        align-items: start;
     }
 
     /* Left: Category Selector & Asset Drawer */
@@ -379,7 +452,7 @@
         border-radius: var(--border-radius-md);
         display: flex;
         flex-direction: column;
-        height: 640px;
+        height: 620px;
         overflow: hidden;
     }
 
@@ -387,7 +460,7 @@
     .category-tabs-container {
         padding: 12px 10px 8px 10px;
         border-bottom: 1px solid var(--border-glass-subtle);
-        background: rgba(15, 20, 25, 0.65);
+        background: var(--bg-card-header);
     }
     .category-tabs-title {
         font-size: 0.76rem;
@@ -532,23 +605,28 @@
     }
 
     .btn-tool {
-        background: rgba(255, 255, 255, 0.05);
+        background: var(--bg-card-subtle, rgba(255, 255, 255, 0.05));
         border: 1px solid var(--border-glass-subtle);
         color: var(--text-primary);
-        font-size: 0.8rem;
+        font-size: 0.78rem;
         font-weight: 600;
-        padding: 5px 10px;
+        padding: 5px 9px;
         border-radius: 6px;
         cursor: pointer;
         transition: all 0.2s ease;
         display: inline-flex;
         align-items: center;
         gap: 5px;
+        white-space: nowrap;
     }
-    .btn-tool:hover {
+    .btn-tool:hover:not(:disabled) {
         background: rgba(9, 132, 227, 0.18);
         border-color: var(--accent-secondary);
         color: var(--text-bright);
+    }
+    .btn-tool:disabled {
+        opacity: 0.4;
+        cursor: not-allowed !important;
     }
     .btn-tool.active {
         background: rgba(0, 206, 201, 0.2);
@@ -556,13 +634,13 @@
         color: var(--accent-secondary);
     }
     .btn-tool-danger {
-        color: #ff4757;
-        border-color: rgba(255, 71, 87, 0.3);
+        color: #ef4444;
+        border-color: rgba(239, 68, 68, 0.35);
     }
-    .btn-tool-danger:hover {
-        background: rgba(255, 71, 87, 0.15);
-        border-color: #ff4757;
-        color: #ffffff;
+    .btn-tool-danger:hover:not(:disabled) {
+        background: rgba(239, 68, 68, 0.18);
+        border-color: #ef4444;
+        color: var(--text-bright);
     }
 
     /* Fabric Canvas Wrapper */
@@ -576,15 +654,16 @@
         display: flex;
         justify-content: center;
         align-items: center;
-        min-height: 520px;
         width: 100%;
+        padding: 4px;
     }
     #sketchCanvas {
         display: block;
     }
     .canvas-viewport-wrapper canvas,
     .canvas-viewport-wrapper .canvas-container {
-        max-width: 100% !important;
+        margin: 0 auto !important;
+        border: none !important;
     }
 
     /* Selected Object Layer Controls Bar */
@@ -592,11 +671,13 @@
         margin-top: 10px;
         background: var(--bg-surface-strong);
         border: 1px solid var(--border-glass);
-        padding: 8px 14px;
+        padding: 8px 12px;
         border-radius: var(--border-radius-sm);
         display: flex;
         justify-content: space-between;
         align-items: center;
+        flex-wrap: wrap;
+        gap: 8px;
         transition: all 0.25s ease;
     }
     .layer-controls-bar.disabled {
@@ -729,21 +810,50 @@
         to { transform: rotate(360deg); }
     }
 
-    @media (max-width: 992px) {
+    @media (max-width: 1199.98px) {
+        #sketch-workspace {
+            grid-template-columns: minmax(245px, 275px) minmax(0, 1fr);
+            gap: 16px;
+            padding: 16px;
+        }
+    }
+    @media (max-width: 991.98px) {
         #sketch-workspace {
             grid-template-columns: 1fr;
+            gap: 16px;
+            padding: 14px;
         }
         .parts-panel {
-            height: 380px;
+            height: 360px;
         }
+    }
+    html[data-resolved-theme="light"] .part-card,
+    html[data-theme="light"] .part-card {
+        background: #F8FAFC;
+        border-color: #CBD5E1;
+    }
+    html[data-resolved-theme="light"] .btn-tool,
+    html[data-theme="light"] .btn-tool {
+        background: #F8FAFC;
+        border-color: #CBD5E1;
+        color: #1E293B;
+    }
+    html[data-resolved-theme="light"] .layer-controls-bar,
+    html[data-theme="light"] .layer-controls-bar,
+    html[data-resolved-theme="light"] .construction-dock,
+    html[data-theme="light"] .construction-dock,
+    html[data-resolved-theme="light"] .canvas-toolbar,
+    html[data-theme="light"] .canvas-toolbar {
+        background: #FFFFFF;
+        border-color: #CBD5E1;
     }
 </style>
 
 <div class="sketch-body">
-    <div class="container-fluid">
+    <div class="sketch-center-shell">
         <!-- Navigation Breadcrumb & Context Header -->
         <div class="mb-3 d-flex align-items-center justify-content-between flex-wrap gap-2">
-            <div>
+            <div class="d-flex align-items-center flex-wrap gap-2">
                 {% if complaint %}
                     {% if complaint.status == 'draft' %}
                         <a href="{{ url_for('edit_complaint', complaint_id=complaint.id, step=4) }}" class="btn btn-sm btn-outline-secondary">
@@ -759,10 +869,14 @@
                         &larr; Back to Home
                     </a>
                 {% endif %}
+                <button type="button" id="toggleSidebarDesktopBtn" class="btn btn-sm btn-outline-info d-none d-lg-inline-flex align-items-center gap-1" title="Collapse or expand suspect description sidebar">
+                    <i class="fa-solid fa-table-columns"></i>
+                    <span id="toggleSidebarLabel">Hide Suspect Panel</span>
+                </button>
             </div>
             {% if complaint %}
             <div class="d-flex align-items-center gap-2">
-                <span class="badge bg-dark text-info border border-info border-opacity-25 py-2 px-3" style="font-size: 0.8rem;">
+                <span class="badge bg-info text-dark py-2 px-3" style="font-size: 0.8rem;">
                     Case: <strong>{{ complaint.complaint_number }}</strong>
                 </span>
                 <span class="badge {% if complaint.status == 'draft' %}bg-warning text-dark{% else %}bg-success{% endif %} py-2 px-3" style="font-size: 0.8rem;">
@@ -850,23 +964,38 @@
             <div class="canvas-panel">
                 <!-- Top Canvas Utility Toolbar -->
                 <div class="canvas-toolbar">
-                    <div class="toolbar-group">
+                    <div class="toolbar-group flex-wrap">
                         <button type="button" id="loadDefaultFaceBtn" class="btn-tool" title="Load standard starting facial outline">
-                            <i class="fa-solid fa-user me-1"></i> Base Face
+                            <i class="fa-solid fa-user"></i> Base Face
                         </button>
                         <button type="button" id="toggleGuideBtn" class="btn-tool" title="Toggle vertical center symmetry guide">
-                            <i class="fa-solid fa-arrows-split-up-and-left me-1"></i> Center Guide
+                            <i class="fa-solid fa-arrows-split-up-and-left"></i> Center Guide
                         </button>
                         <button type="button" id="snapToCenterBtn" class="btn-tool active" title="Toggle automatic snap-to-center">
-                            <i class="fa-solid fa-magnet me-1"></i> Snap Center
+                            <i class="fa-solid fa-magnet"></i> Snap Center
+                        </button>
+                        <button type="button" id="undoBtn" class="btn-tool" title="Undo last change (Ctrl+Z)" disabled>
+                            <i class="fa-solid fa-rotate-left"></i> Undo
+                        </button>
+                        <button type="button" id="redoBtn" class="btn-tool" title="Redo change (Ctrl+Y)" disabled>
+                            <i class="fa-solid fa-rotate-right"></i> Redo
                         </button>
                     </div>
-                    <div class="toolbar-group">
+                    <div class="toolbar-group flex-wrap">
+                        <button type="button" id="zoomOutBtn" class="btn-tool" title="Zoom out canvas">
+                            <i class="fa-solid fa-magnifying-glass-minus"></i>
+                        </button>
+                        <button type="button" id="zoomResetBtn" class="btn-tool" title="Reset canvas zoom to 100%">
+                            <span id="zoomLevelDisplay">100%</span>
+                        </button>
+                        <button type="button" id="zoomInBtn" class="btn-tool" title="Zoom in canvas">
+                            <i class="fa-solid fa-magnifying-glass-plus"></i>
+                        </button>
                         <button type="button" id="clearCanvasBtn" class="btn-tool btn-tool-danger" title="Clear all canvas layers">
-                            <i class="fa-solid fa-trash-can me-1"></i> Clear
+                            <i class="fa-solid fa-trash-can"></i> Clear
                         </button>
                         <button type="button" id="downloadBtn" class="btn-tool" title="Download transparent composite sketch">
-                            <i class="fa-solid fa-download me-1"></i> Export PNG
+                            <i class="fa-solid fa-download"></i> Export PNG
                         </button>
                     </div>
                 </div>

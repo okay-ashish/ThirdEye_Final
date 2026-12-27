@@ -157,13 +157,13 @@
                 <!-- Written Narrative -->
                 <div class="mt-3">
                     <div class="small text-secondary mb-1">Official Written Incident Narrative:</div>
-                    <div class="p-3 text-light" style="background: rgba(15, 20, 25, 0.6); border: 1px solid var(--border-glass-subtle); border-radius: var(--border-radius-md); line-height: 1.6; white-space: pre-wrap;">{{ complaint.narrative or '(No narrative entered)' }}</div>
+                    <div class="p-3 text-light" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle); border-radius: var(--border-radius-md); line-height: 1.6; white-space: pre-wrap;">{{ complaint.narrative or '(No narrative entered)' }}</div>
                 </div>
 
                 {% if complaint.transcription_raw %}
                 <div class="mt-3">
                     <div class="small text-muted mb-1"><i class="fa-solid fa-microphone me-1"></i> Speech Dictation Raw Stream:</div>
-                    <div class="p-2 small text-secondary" style="background: rgba(15, 20, 25, 0.4); border-radius: var(--border-radius-sm);">{{ complaint.transcription_raw }}</div>
+                    <div class="p-2 small text-secondary" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle); border-radius: var(--border-radius-sm);">{{ complaint.transcription_raw }}</div>
                 </div>
                 {% endif %}
             </div>
@@ -228,7 +228,7 @@
                 {% if evidence_list %}
                     <div class="d-flex flex-column gap-2">
                         {% for ev in evidence_list %}
-                        <div class="p-3" style="background: rgba(15, 20, 25, 0.5); border: 1px solid var(--border-glass-subtle); border-radius: var(--border-radius-md);">
+                        <div class="p-3" style="background: var(--bg-card-subtle); border: 1px solid var(--border-glass-subtle); border-radius: var(--border-radius-md);">
                             <div class="d-flex justify-content-between align-items-center">
                                 <div class="d-flex align-items-center gap-2">
                                     <span class="fs-4">
@@ -287,7 +287,7 @@
                 {% if timeline_entries %}
                     <div class="timeline-stream d-flex flex-column gap-3">
                         {% for entry in timeline_entries %}
-                        <div class="p-3" style="background: rgba(15, 20, 25, 0.5); border-left: 3px solid var(--accent-secondary); border-radius: 0 var(--border-radius-sm) var(--border-radius-sm) 0;">
+                        <div class="p-3" style="background: var(--bg-card-subtle); border-left: 3px solid var(--accent-secondary); border-radius: 0 var(--border-radius-sm) var(--border-radius-sm) 0;">
                             <div class="d-flex justify-content-between align-items-center mb-1">
                                 <span class="fw-bold text-light small text-uppercase" style="letter-spacing: 0.5px;">{{ entry.event_type|replace('_', ' ') }}</span>
                                 <span class="small text-muted" style="font-size: 0.75rem;">{{ entry.created_at.strftime('%d %b %Y, %H:%M') }}</span>

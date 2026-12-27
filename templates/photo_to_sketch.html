@@ -37,12 +37,12 @@
         font-weight: 800;
         font-size: 2.3rem;
         letter-spacing: -0.5px;
-        color: #ffffff;
+        color: var(--text-bright);
         margin-bottom: 8px;
     }
 
     .p2s-subtitle {
-        color: var(--text-secondary, #b2bec3);
+        color: var(--text-secondary);
         font-size: 0.98rem;
         max-width: 760px;
         margin: 0 auto;
@@ -51,10 +51,10 @@
 
     /* Glass Panels */
     .p2s-glass-card {
-        background: rgba(30, 39, 46, 0.72);
-        border: 1px solid rgba(255, 255, 255, 0.08);
+        background: var(--bg-surface);
+        border: 1px solid var(--border-glass-subtle);
         border-radius: 16px;
-        box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45);
+        box-shadow: var(--glass-shadow);
         backdrop-filter: blur(18px);
         -webkit-backdrop-filter: blur(18px);
         padding: 28px 24px;
@@ -65,8 +65,8 @@
     }
 
     .p2s-glass-card:hover {
-        border-color: rgba(0, 206, 201, 0.25);
-        box-shadow: 0 20px 48px rgba(0, 0, 0, 0.55), 0 0 24px rgba(9, 132, 227, 0.12);
+        border-color: var(--border-glass);
+        box-shadow: var(--glass-shadow), var(--shadow-glow-blue);
     }
 
     .card-heading {
@@ -75,13 +75,13 @@
         justify-content: space-between;
         margin-bottom: 20px;
         padding-bottom: 12px;
-        border-bottom: 1px solid rgba(255, 255, 255, 0.07);
+        border-bottom: 1px solid var(--border-glass-subtle);
     }
 
     .card-heading h2 {
         font-size: 1.25rem;
         font-weight: 700;
-        color: #ffffff;
+        color: var(--text-bright);
         margin: 0;
         display: flex;
         align-items: center;
@@ -92,17 +92,18 @@
         font-size: 0.72rem;
         padding: 3px 10px;
         border-radius: 12px;
-        background: rgba(255, 255, 255, 0.06);
-        color: #dfe6e9;
+        background: var(--bg-card-subtle);
+        color: var(--text-secondary);
+        border: 1px solid var(--border-glass-subtle);
         font-weight: 600;
         letter-spacing: 0.5px;
     }
 
     /* Drag & Drop Zone */
     .dropzone-container {
-        border: 2px dashed rgba(9, 132, 227, 0.4);
+        border: 2px dashed rgba(9, 132, 227, 0.45);
         border-radius: 14px;
-        background: rgba(10, 15, 20, 0.45);
+        background: var(--bg-card-subtle);
         padding: 32px 20px;
         text-align: center;
         cursor: pointer;
@@ -111,14 +112,14 @@
     }
 
     .dropzone-container:hover, .dropzone-container.drag-over {
-        border-color: #00cec9;
+        border-color: var(--accent-secondary);
         background: rgba(9, 132, 227, 0.08);
         box-shadow: 0 0 20px rgba(0, 206, 201, 0.2);
     }
 
     .dropzone-icon {
         font-size: 2.8rem;
-        color: #0984e3;
+        color: var(--accent-primary);
         margin-bottom: 12px;
         display: block;
         transition: transform 0.25s ease;
@@ -126,19 +127,19 @@
 
     .dropzone-container:hover .dropzone-icon {
         transform: translateY(-3px) scale(1.05);
-        color: #00cec9;
+        color: var(--accent-secondary);
     }
 
     .dropzone-title {
         font-size: 1.05rem;
         font-weight: 600;
-        color: #ffffff;
+        color: var(--text-bright);
         margin-bottom: 6px;
     }
 
     .dropzone-hint {
         font-size: 0.82rem;
-        color: #a4b0be;
+        color: var(--text-muted);
         margin-bottom: 0;
     }
 
@@ -206,8 +207,8 @@
 
     /* Controls box */
     .controls-box {
-        background: rgba(15, 22, 28, 0.5);
-        border: 1px solid rgba(255, 255, 255, 0.05);
+        background: var(--bg-card-subtle);
+        border: 1px solid var(--border-glass-subtle);
         border-radius: 10px;
         padding: 14px 16px;
         margin: 18px 0;
@@ -216,30 +217,30 @@
     .control-label {
         font-size: 0.85rem;
         font-weight: 600;
-        color: #dfe6e9;
+        color: var(--text-primary);
         margin-bottom: 8px;
         display: flex;
         justify-content: space-between;
     }
 
     .control-label span.value-indicator {
-        color: #00cec9;
+        color: var(--accent-secondary);
         font-weight: 500;
     }
 
     .form-select-dark {
-        background: #0f151c;
-        border: 1px solid rgba(255, 255, 255, 0.12);
-        color: #ffffff;
+        background: var(--bg-input);
+        border: 1px solid var(--border-glass-subtle);
+        color: var(--text-primary);
         border-radius: 8px;
         padding: 8px 12px;
         font-size: 0.88rem;
     }
     .form-select-dark:focus {
-        border-color: #00cec9;
+        border-color: var(--accent-secondary);
         box-shadow: 0 0 0 2px rgba(0, 206, 201, 0.25);
-        background: #141b24;
-        color: #ffffff;
+        background: var(--bg-input);
+        color: var(--text-bright);
     }
 
     /* Result Stage Styling */
@@ -251,8 +252,8 @@
         justify-content: center;
         text-align: center;
         padding: 40px 20px;
-        background: rgba(10, 14, 18, 0.4);
-        border: 1px dashed rgba(255, 255, 255, 0.08);
+        background: var(--bg-card-subtle);
+        border: 1px dashed var(--border-glass-subtle);
         border-radius: 14px;
         min-height: 380px;
     }
@@ -262,12 +263,12 @@
         height: 80px;
         border-radius: 50%;
         background: rgba(9, 132, 227, 0.1);
-        border: 1px solid rgba(0, 206, 201, 0.25);
+        border: 1px solid var(--border-glass);
         display: flex;
         align-items: center;
         justify-content: center;
         font-size: 2.2rem;
-        color: #00cec9;
+        color: var(--accent-secondary);
         margin-bottom: 18px;
         box-shadow: 0 0 24px rgba(9, 132, 227, 0.15);
     }
@@ -275,13 +276,13 @@
     .empty-state-title {
         font-size: 1.25rem;
         font-weight: 700;
-        color: #ffffff;
+        color: var(--text-bright);
         margin-bottom: 8px;
     }
 
     .empty-state-desc {
         font-size: 0.88rem;
-        color: #a4b0be;
+        color: var(--text-secondary);
         max-width: 380px;
         margin: 0 auto;
         line-height: 1.5;
@@ -723,10 +724,12 @@ document.addEventListener('DOMContentLoaded', function() {
             {% endif %}
         }
 
-        // Disable button, show loading spinner
-        btnGenerate.disabled = true;
-        btnIcon.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>';
-        btnText.textContent = 'Converting photograph to sketch...';
+        // Disable button after dispatch, show loading spinner
+        setTimeout(function() {
+            btnGenerate.disabled = true;
+            btnIcon.innerHTML = '<span class="spinner-border spinner-border-sm me-1" role="status" aria-hidden="true"></span>';
+            btnText.textContent = 'Converting photograph to sketch...';
+        }, 0);
     });
 });
 </script>
